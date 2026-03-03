@@ -1,0 +1,43 @@
+# Organice Configuration
+# Place this file as .organice.yaml in your working directory,
+# or at ~/.config/organice/config.yaml for global defaults.
+
+categories:
+  Documents:
+    extensions: [.pdf, .docx, .doc, .txt, .md, .rtf, .odt]
+    patterns: ["README", "LICENSE", "CHANGELOG"]
+  Images:
+    extensions: [.png, .jpg, .jpeg, .webp, .gif, .svg, .heic]
+  Videos:
+    extensions: [.mp4, .mov, .avi, .mkv, .webm]
+  Audio:
+    extensions: [.mp3, .wav, .flac, .aac, .ogg, .m4a]
+  "Code & Scripts":
+    extensions: [.go, .py, .js, .ts, .java, .rs, .sh]
+    patterns: ["Makefile", "Dockerfile"]
+  "Applications & Archives":
+    extensions: [.dmg, .zip, .tar, .gz, .exe, .deb, .rpm, .rar, .7z]
+  Spreadsheets:
+    extensions: [.xlsx, .xls, .csv, .ods]
+  Presentations:
+    extensions: [.pptx, .ppt, .key]
+
+ignore:
+  - ".DS_Store"
+  - "Thumbs.db"
+  - ".git"
+  - "node_modules"
+  - "__pycache__"
+
+ai:
+  enabled: true
+  model: "llama3.2"
+  endpoint: "http://localhost:11434"
+  timeout: 15s
+
+engine:
+  workers: 8
+  dedup: "move"       # "move" | "symlink" | "skip"
+  verify: true
+  dry_run: false
+  move: false          # false = copy, true = move
