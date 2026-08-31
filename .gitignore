@@ -1,0 +1,73 @@
+# ==============================================================================
+# Organice .gitignore
+# ==============================================================================
+
+# Compiled Binaries & Build Output
+/bin/
+/dist/
+/build/
+organice
+organice.exe
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+
+# Go workspace & vendor files
+/vendor/
+go.work
+go.work.sum
+
+# Test & Coverage Outputs
+*.out
+*.prof
+coverage.txt
+coverage.html
+profile.cov
+
+# Local User Configurations & State Ledgers
+# (Keep .organice.yaml.example tracked)
+.organice.yaml
+config.yaml
+.organice/
+history.json
+*.tmp
+*.bak
+
+# macOS Metadata & System Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+
+# Windows System Files
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+desktop.ini
+$RECYCLE.BIN/
+*.cab
+*.msi
+*.msm
+*.msp
+*.lnk
+
+# Linux / Unix Temporary Files
+*~
+*.swp
+*.swo
+
+# IDE & Editor Directories
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+
+# Environment Variables & Secrets
+.env
+.env.*
+!.env.example

@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 )
 
 // DedupEngine detects and handles duplicate files using SHA-256.
 type DedupEngine struct {
 	action    DedupAction
-	targetDir string
+	outputDir string
 	dryRun    bool
 
 	mu       sync.Mutex
@@ -20,10 +21,10 @@ type DedupEngine struct {
 }
 
 // NewDedupEngine creates a new deduplication engine.
-func NewDedupEngine(action DedupAction, targetDir string, dryRun bool) *DedupEngine {
+func NewDedupEngine(action DedupAction, outputDir string, dryRun bool) *DedupEngine {
 	return &DedupEngine{
 		action:    action,
-		targetDir: targetDir,
+		outputDir: outputDir,
 		dryRun:    dryRun,
 		hashMap:   make(map[string]string),
 	}
@@ -38,13 +39,12 @@ type DedupResult struct {
 }
 
 // Check determines if a file is a duplicate and handles it accordingly.
-// Returns true if the file is a duplicate and was handled.
 func (d *DedupEngine) Check(ctx context.Context, cf CategorizedFile) (*DedupResult, error) {
 	if cf.IsDir {
 		return &DedupResult{Path: cf.Path, IsDup: false, Action: "kept"}, nil
 	}
 
-	hash, err := HashFile(cf.Path)
+	hash, err := hashFile(cf.Path)
 	if err != nil {
 		return &DedupResult{Path: cf.Path, IsDup: false, Action: "kept"}, nil
 	}
@@ -56,6 +56,7 @@ func (d *DedupEngine) Check(ctx context.Context, cf CategorizedFile) (*DedupResu
 		d.mu.Unlock()
 		return &DedupResult{Path: cf.Path, IsDup: false, Action: "kept"}, nil
 	}
+	// Both increment and unlock happen atomically inside the lock
 	d.dupCount++
 	d.mu.Unlock()
 
@@ -72,23 +73,28 @@ func (d *DedupEngine) Check(ctx context.Context, cf CategorizedFile) (*DedupResu
 
 	switch d.action {
 	case DedupMove:
-		dupDir := filepath.Join(d.targetDir, "Duplicates")
-		if err := os.MkdirAll(dupDir, 0755); err != nil {
+		dupDir := filepath.Join(d.outputDir, "Duplicates")
+		if err := os.MkdirAll(dupDir, 0o755); err != nil {
 			return result, fmt.Errorf("creating Duplicates dir: %w", err)
 		}
 		dst := filepath.Join(dupDir, cf.Name)
-		// Handle collision in duplicates folder too
 		dst = resolveCollisionStatic(dst)
+		// Try rename first; fall back to copy+delete for cross-device
 		if err := os.Rename(cf.Path, dst); err != nil {
-			// Fallback to copy + delete
-			if err := copyFileWithHash(cf.Path, dst); err != nil {
-				return result, err
+			if err2 := copyFileSafe(cf.Path, dst); err2 != nil {
+				return result, fmt.Errorf("moving duplicate: %w", err2)
 			}
 			os.Remove(cf.Path)
 		}
 		result.Action = "moved"
 
 	case DedupSymlink:
+		// Warn on Windows where symlinks require elevated privileges
+		if runtime.GOOS == "windows" {
+			return result, fmt.Errorf(
+				"symlink dedup is not supported on Windows without elevated privileges; "+
+					"use dedup: \"move\" or dedup: \"skip\" instead")
+		}
 		if err := os.Remove(cf.Path); err != nil {
 			return result, err
 		}
@@ -121,22 +127,5 @@ func (d *DedupEngine) actionString() string {
 		return "skip"
 	default:
 		return "unknown"
-	}
-}
-
-// resolveCollisionStatic is a standalone collision resolver.
-func resolveCollisionStatic(dst string) string {
-	if _, err := os.Stat(dst); os.IsNotExist(err) {
-		return dst
-	}
-	dir := filepath.Dir(dst)
-	ext := filepath.Ext(dst)
-	base := filepath.Base(dst)
-	base = base[:len(base)-len(ext)]
-	for i := 1; ; i++ {
-		candidate := filepath.Join(dir, fmt.Sprintf("%s_%d%s", base, i, ext))
-		if _, err := os.Stat(candidate); os.IsNotExist(err) {
-			return candidate
-		}
 	}
 }

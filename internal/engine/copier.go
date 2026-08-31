@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -12,19 +11,22 @@ import (
 	"github.com/hariharen9/organice/internal/config"
 )
 
+
 // Copier handles file copy/move operations with collision handling.
 type Copier struct {
 	cfg       *config.Config
-	targetDir string
+	sourceDir string // original target directory (where files were scanned from)
+	outputDir string // destination directory for category folders
 	dryRun    bool
 	moveMode  bool
 }
 
 // NewCopier creates a new file copier.
-func NewCopier(cfg *config.Config, targetDir string, dryRun, moveMode bool) *Copier {
+func NewCopier(cfg *config.Config, sourceDir, outputDir string, dryRun, moveMode bool) *Copier {
 	return &Copier{
 		cfg:       cfg,
-		targetDir: targetDir,
+		sourceDir: sourceDir,
+		outputDir: outputDir,
 		dryRun:    dryRun,
 		moveMode:  moveMode,
 	}
@@ -33,14 +35,15 @@ func NewCopier(cfg *config.Config, targetDir string, dryRun, moveMode bool) *Cop
 // Copy processes a categorized file — copies/moves it to the target category folder.
 func (c *Copier) Copy(ctx context.Context, cf CategorizedFile) (CopyResult, error) {
 	result := CopyResult{
-		Source:   cf.Path,
-		Category: cf.Category,
-		Size:     cf.Size,
-		DryRun:   c.dryRun,
+		Source:     cf.Path,
+		SourceName: cf.Name,
+		Category:   cf.Category,
+		Size:       cf.Size,
+		DryRun:     c.dryRun,
 	}
 
-	// Build destination path
-	catDir := filepath.Join(c.targetDir, cf.Category)
+	// Build destination path inside outputDir
+	catDir := filepath.Join(c.outputDir, cf.Category)
 	dst := filepath.Join(catDir, cf.Name)
 
 	// Handle collisions: invoice.pdf → invoice_1.pdf
@@ -51,8 +54,15 @@ func (c *Copier) Copy(ctx context.Context, cf CategorizedFile) (CopyResult, erro
 		return result, nil
 	}
 
+	// Check context cancellation before doing I/O
+	select {
+	case <-ctx.Done():
+		return result, ctx.Err()
+	default:
+	}
+
 	// Create category directory
-	if err := os.MkdirAll(catDir, 0755); err != nil {
+	if err := os.MkdirAll(catDir, 0o755); err != nil {
 		result.Error = fmt.Errorf("creating category dir %s: %w", catDir, err)
 		return result, result.Error
 	}
@@ -64,21 +74,27 @@ func (c *Copier) Copy(ctx context.Context, cf CategorizedFile) (CopyResult, erro
 			return result, result.Error
 		}
 		if c.moveMode {
-			os.RemoveAll(cf.Path)
+			if err := os.RemoveAll(cf.Path); err != nil {
+				result.Error = fmt.Errorf("removing original directory %s: %w", cf.Name, err)
+				return result, result.Error
+			}
 		}
 	} else {
 		if c.moveMode {
 			// Try rename first (fastest if same filesystem)
 			if err := os.Rename(cf.Path, dst); err != nil {
-				// Fall back to copy + delete
-				if err := copyFileWithHash(cf.Path, dst); err != nil {
-					result.Error = fmt.Errorf("copying file %s: %w", cf.Name, err)
+				// Fall back to copy + delete (cross-device move)
+				if err2 := copyFileSafe(cf.Path, dst); err2 != nil {
+					result.Error = fmt.Errorf("moving file %s: %w", cf.Name, err2)
 					return result, result.Error
 				}
-				os.Remove(cf.Path)
+				if err2 := os.Remove(cf.Path); err2 != nil {
+					// Non-fatal: file was copied successfully, original just wasn't removed
+					result.Error = fmt.Errorf("removing original %s after copy: %w", cf.Name, err2)
+				}
 			}
 		} else {
-			if err := copyFileWithHash(cf.Path, dst); err != nil {
+			if err := copyFileSafe(cf.Path, dst); err != nil {
 				result.Error = fmt.Errorf("copying file %s: %w", cf.Name, err)
 				return result, result.Error
 			}
@@ -98,36 +114,76 @@ func (c *Copier) resolveCollision(dst string) string {
 	ext := filepath.Ext(dst)
 	base := strings.TrimSuffix(filepath.Base(dst), ext)
 
-	for i := 1; ; i++ {
+	for i := 1; i <= 9999; i++ {
 		newName := fmt.Sprintf("%s_%d%s", base, i, ext)
 		candidate := filepath.Join(dir, newName)
 		if _, err := os.Stat(candidate); os.IsNotExist(err) {
 			return candidate
 		}
 	}
+	// Fallback with timestamp suffix
+	return fmt.Sprintf("%s_%d%s", filepath.Join(dir, base), os.Getpid(), ext)
 }
 
-// copyFileWithHash copies a file and preserves permissions.
-func copyFileWithHash(src, dst string) error {
+// copyFileSafe copies a file atomically using a temp file, then renames.
+// Cleans up the temp/destination on failure to avoid leaving corrupt files.
+func copyFileSafe(src, dst string) error {
 	srcFile, err := os.Open(src)
 	if err != nil {
-		return err
+		return fmt.Errorf("opening source: %w", err)
 	}
 	defer srcFile.Close()
 
 	srcInfo, err := srcFile.Stat()
 	if err != nil {
-		return err
+		return fmt.Errorf("stat source: %w", err)
 	}
 
-	dstFile, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode())
+	// Write to a temp file in the same directory for atomic rename
+	dir := filepath.Dir(dst)
+	tmpFile, err := os.CreateTemp(dir, ".organice-tmp-*")
 	if err != nil {
-		return err
+		return fmt.Errorf("creating temp file: %w", err)
 	}
-	defer dstFile.Close()
+	tmpPath := tmpFile.Name()
 
-	_, err = io.Copy(dstFile, srcFile)
-	return err
+	// Cleanup temp file on failure
+	success := false
+	defer func() {
+		if !success {
+			tmpFile.Close()
+			os.Remove(tmpPath)
+		}
+	}()
+
+	// Copy content
+	if _, err := io.Copy(tmpFile, srcFile); err != nil {
+		return fmt.Errorf("copying data: %w", err)
+	}
+
+	// Sync to disk before rename
+	if err := tmpFile.Sync(); err != nil {
+		return fmt.Errorf("syncing temp file: %w", err)
+	}
+	tmpFile.Close()
+
+	// Restore permissions
+	if err := os.Chmod(tmpPath, srcInfo.Mode()); err != nil {
+		return fmt.Errorf("setting permissions: %w", err)
+	}
+
+	// Atomic rename
+	if err := os.Rename(tmpPath, dst); err != nil {
+		return fmt.Errorf("renaming to destination: %w", err)
+	}
+
+	success = true
+	return nil
+}
+
+// HashFile computes the SHA-256 hash of a file.
+func HashFile(path string) (string, error) {
+	return hashFile(path)
 }
 
 // copyDirRecursive copies a directory tree.
@@ -155,7 +211,7 @@ func copyDirRecursive(src, dst string) error {
 				return err
 			}
 		} else {
-			if err := copyFileWithHash(srcPath, dstPath); err != nil {
+			if err := copyFileSafe(srcPath, dstPath); err != nil {
 				return err
 			}
 		}
@@ -163,18 +219,22 @@ func copyDirRecursive(src, dst string) error {
 	return nil
 }
 
-// HashFile computes the SHA-256 hash of a file.
-func HashFile(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
+// resolveCollisionStatic is a standalone collision resolver (used by dedup).
+func resolveCollisionStatic(dst string) string {
+	if _, err := os.Stat(dst); os.IsNotExist(err) {
+		return dst
 	}
-	defer f.Close()
-
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
+	dir := filepath.Dir(dst)
+	ext := filepath.Ext(dst)
+	base := filepath.Base(dst)
+	base = base[:len(base)-len(ext)]
+	for i := 1; i <= 9999; i++ {
+		candidate := filepath.Join(dir, fmt.Sprintf("%s_%d%s", base, i, ext))
+		if _, err := os.Stat(candidate); os.IsNotExist(err) {
+			return candidate
+		}
 	}
-
-	return fmt.Sprintf("%x", h.Sum(nil)), nil
+	return dst
 }
+
+

@@ -19,7 +19,7 @@ type Categorizer struct {
 	cfg        *config.Config
 	classifier Classifier        // optional AI classifier
 	extMap     map[string]string // extension -> category
-	patternMap map[string]string // pattern -> category
+	patternMap map[string]string // exact filename pattern -> category
 }
 
 // NewCategorizer creates a new categorizer from config.
@@ -31,13 +31,13 @@ func NewCategorizer(cfg *config.Config, classifier Classifier) *Categorizer {
 		patternMap: make(map[string]string),
 	}
 
-	// Build lookup maps for O(1) extension matching
+	// Build lookup maps for O(1) extension and pattern matching
 	for category, rule := range cfg.Categories {
 		for _, ext := range rule.Extensions {
 			c.extMap[strings.ToLower(ext)] = category
 		}
 		for _, pattern := range rule.Patterns {
-			c.patternMap[pattern] = category
+			c.patternMap[strings.ToLower(pattern)] = category
 		}
 	}
 
@@ -56,7 +56,7 @@ func (c *Categorizer) Categorize(ctx context.Context, fi FileInfo) (CategorizedF
 		return cf, nil
 	}
 
-	// Stage 1: Extension-based matching (fastest)
+	// Stage 1: Extension-based matching (fastest, O(1))
 	ext := strings.ToLower(filepath.Ext(fi.Name))
 	if ext != "" {
 		if cat, ok := c.extMap[ext]; ok {
@@ -66,18 +66,21 @@ func (c *Categorizer) Categorize(ctx context.Context, fi FileInfo) (CategorizedF
 		}
 	}
 
-	// Stage 2: Filename pattern matching
-	for pattern, cat := range c.patternMap {
-		// Check if filename starts with pattern (e.g., "README" matches "README.md")
-		baseName := fi.Name
-		if idx := strings.LastIndex(baseName, "."); idx > 0 {
-			baseName = baseName[:idx]
-		}
-		if strings.EqualFold(baseName, pattern) || strings.HasPrefix(strings.ToUpper(fi.Name), strings.ToUpper(pattern)) {
+	// Stage 2: Filename pattern matching (exact basename match, case-insensitive)
+	baseName := strings.ToLower(fi.Name)
+	// Also try basename without extension
+	if idx := strings.LastIndex(baseName, "."); idx > 0 {
+		baseNoExt := baseName[:idx]
+		if cat, ok := c.patternMap[baseNoExt]; ok {
 			cf.Category = cat
 			cf.Method = "pattern"
 			return cf, nil
 		}
+	}
+	if cat, ok := c.patternMap[baseName]; ok {
+		cf.Category = cat
+		cf.Method = "pattern"
+		return cf, nil
 	}
 
 	// Stage 3: AI classification (if available and enabled)

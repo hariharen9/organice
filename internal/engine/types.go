@@ -19,27 +19,29 @@ type FileInfo struct {
 type CategorizedFile struct {
 	FileInfo
 	Category string // Target category folder
-	Method   string // "extension" | "pattern" | "heuristic" | "ai"
+	Method   string // "extension" | "pattern" | "heuristic" | "ai" | "fallback"
 }
 
 // CopyResult is the outcome of a copy/move operation.
 type CopyResult struct {
 	Source      string // Original absolute path
+	SourceName  string // Base name of the source
 	Destination string // New absolute path
 	Category    string
 	Size        int64
-	Duplicated  bool // true if this was detected as a duplicate
-	DryRun      bool // true if this was a dry-run (no I/O)
-	Skipped     bool // true if skipped
+	Duplicated  bool  // true if this was detected as a duplicate
+	DryRun      bool  // true if this was a dry-run (no I/O)
+	Skipped     bool  // true if skipped
 	Error       error
 }
 
 // VerifyResult is the outcome of a post-copy verification.
 type VerifyResult struct {
 	Source      string
+	SourceName  string
 	Destination string
 	Category    string
-	Match       bool // true if SHA-256 matches
+	Match       bool  // true if hash/size matches
 	Error       error
 }
 
@@ -48,7 +50,7 @@ type ProgressEvent struct {
 	Phase      Phase  // Current pipeline phase
 	FileName   string // File being processed
 	Category   string // Category (if known)
-	TotalFiles int    // Total files discovered
+	TotalFiles int    // Total files discovered (0 during scanning phase)
 	Done       int    // Files completed in this phase
 	Errors     int    // Errors encountered
 	BytesDone  int64  // Bytes processed

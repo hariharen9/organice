@@ -9,6 +9,7 @@ import (
 // UndoResult contains the outcome of an undo operation.
 type UndoResult struct {
 	Restored int
+	Skipped  int    // files already missing (already cleaned up or moved)
 	Errors   []error
 	Session  *Session
 }
@@ -22,12 +23,12 @@ func Undo(dryRun bool) (*UndoResult, error) {
 
 	session := history.LatestSession()
 	if session == nil {
-		return nil, fmt.Errorf("no sessions to undo")
+		return nil, fmt.Errorf("no sessions to undo — nothing has been organized yet")
 	}
 
 	result := &UndoResult{Session: session}
 
-	// Process entries in reverse order
+	// Process entries in reverse order (undo last operation first)
 	for i := len(session.Entries) - 1; i >= 0; i-- {
 		entry := session.Entries[i]
 
@@ -36,71 +37,113 @@ func Undo(dryRun bool) (*UndoResult, error) {
 			continue
 		}
 
-		var err error
-		switch entry.Operation {
-		case "copy":
-			// Remove the copy (source still exists)
-			err = os.RemoveAll(entry.Destination)
-		case "move":
-			// Move back to original location
-			err = moveBack(entry.Destination, entry.Source, entry.IsDir)
-		case "dedup_move":
-			// Move duplicate back from Duplicates folder
-			err = moveBack(entry.Destination, entry.Source, entry.IsDir)
-		case "dedup_symlink":
-			// Remove symlink, restore original file
-			os.Remove(entry.Source) // Remove the symlink
-			// The original still exists, nothing else to do
-		default:
-			err = fmt.Errorf("unknown operation: %s", entry.Operation)
-		}
-
-		if err != nil {
-			result.Errors = append(result.Errors, fmt.Errorf("undoing %s → %s: %w",
-				entry.Source, entry.Destination, err))
-		} else {
-			result.Restored++
+		if err := undoEntry(entry, result); err != nil {
+			result.Errors = append(result.Errors, fmt.Errorf("undoing %s: %w",
+				filepath.Base(entry.Source), err))
 		}
 	}
 
-	// Clean up empty category directories
+	// Clean up empty category directories and remove session
 	if !dryRun {
 		cleanEmptyDirs(session.TargetDir)
-		history.RemoveLatest()
+		if removeErr := history.RemoveLatest(); removeErr != nil {
+			result.Errors = append(result.Errors, fmt.Errorf("removing session from history: %w", removeErr))
+		}
 	}
 
 	return result, nil
 }
 
-// moveBack moves a file or directory from dst back to src.
-func moveBack(dst, src string, isDir bool) error {
-	// Ensure parent directory of source exists
-	srcDir := filepath.Dir(src)
-	if err := os.MkdirAll(srcDir, 0755); err != nil {
-		return err
-	}
+// undoEntry reverses a single history entry, updating result in-place.
+func undoEntry(entry HistoryEntry, result *UndoResult) error {
+	switch entry.Operation {
+	case "copy":
+		// Remove the copy (source still exists at original location)
+		if _, err := os.Stat(entry.Destination); os.IsNotExist(err) {
+			// Already gone — count as skipped, not an error
+			result.Skipped++
+			return nil
+		}
+		if err := os.RemoveAll(entry.Destination); err != nil {
+			return fmt.Errorf("removing copy at %s: %w", entry.Destination, err)
+		}
+		result.Restored++
 
-	// Try rename first
-	if err := os.Rename(dst, src); err != nil {
-		// If rename fails (cross-device), fall back to copy + delete
-		if isDir {
-			return fmt.Errorf("cannot move directory across filesystems: %w", err)
+	case "move":
+		// Move back to original location
+		if _, err := os.Stat(entry.Destination); os.IsNotExist(err) {
+			result.Skipped++
+			return nil
 		}
-		// For files, copy and delete
-		data, readErr := os.ReadFile(dst)
-		if readErr != nil {
-			return readErr
+		if err := moveBack(entry.Destination, entry.Source, entry.IsDir, entry.Size); err != nil {
+			return err
 		}
-		info, statErr := os.Stat(dst)
-		if statErr != nil {
-			return statErr
+		result.Restored++
+
+	case "dedup_move":
+		// Move duplicate back from Duplicates folder
+		if _, err := os.Stat(entry.Destination); os.IsNotExist(err) {
+			result.Skipped++
+			return nil
 		}
-		if writeErr := os.WriteFile(src, data, info.Mode()); writeErr != nil {
-			return writeErr
+		if err := moveBack(entry.Destination, entry.Source, entry.IsDir, entry.Size); err != nil {
+			return err
 		}
-		return os.Remove(dst)
+		result.Restored++
+
+	case "dedup_symlink":
+		// Remove symlink — the original file still exists at origPath
+		if _, err := os.Lstat(entry.Source); os.IsNotExist(err) {
+			result.Skipped++
+			return nil
+		}
+		if err := os.Remove(entry.Source); err != nil {
+			return fmt.Errorf("removing symlink at %s: %w", entry.Source, err)
+		}
+		result.Restored++
+
+	default:
+		return fmt.Errorf("unknown operation type: %s", entry.Operation)
 	}
 	return nil
+}
+
+// moveBack moves a file or directory from dst back to src.
+func moveBack(dst, src string, isDir bool, expectedSize int64) error {
+	// Ensure parent directory of source exists
+	srcDir := filepath.Dir(src)
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		return fmt.Errorf("creating original directory: %w", err)
+	}
+
+	// Check if destination already exists (would be overwritten)
+	if _, err := os.Stat(src); err == nil {
+		return fmt.Errorf("original location already occupied: %s", src)
+	}
+
+	// Try rename first (fast path)
+	if err := os.Rename(dst, src); err == nil {
+		return nil
+	}
+
+	// Cross-device fallback
+	if isDir {
+		return fmt.Errorf("cannot move directory across filesystems for undo — please manually move %s to %s", dst, src)
+	}
+
+	// File fallback: read-write-delete
+	data, err := os.ReadFile(dst)
+	if err != nil {
+		return fmt.Errorf("reading file for undo: %w", err)
+	}
+	info, err := os.Stat(dst)
+	if err != nil {
+		return fmt.Errorf("stat file for undo: %w", err)
+	}
+	if err := os.WriteFile(src, data, info.Mode()); err != nil {
+		return fmt.Errorf("writing file back to original: %w", err)
+	}
+	return os.Remove(dst)
 }
 
 // cleanEmptyDirs removes empty category directories from the target.

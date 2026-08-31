@@ -12,13 +12,21 @@ import (
 	"github.com/hariharen9/organice/internal/engine"
 )
 
+const (
+	// maxConcurrentAICalls limits how many requests fly to Ollama at once.
+	maxConcurrentAICalls = 4
+	// contentPreviewBytes is how many bytes of file content to send for context.
+	contentPreviewBytes = 512
+)
+
 // AIClassifier implements engine.Classifier using a local LLM via Ollama.
 type AIClassifier struct {
 	client     *Client
 	categories []string
 
-	mu    sync.RWMutex
-	cache map[string]cachedResult
+	mu        sync.RWMutex
+	cache     map[string]cachedResult // key: file path
+	semaphore chan struct{}            // limits concurrent Ollama calls
 }
 
 type cachedResult struct {
@@ -34,34 +42,50 @@ type classifyResponse struct {
 
 // NewAIClassifier creates a new AI-powered file classifier.
 func NewAIClassifier(client *Client, categories []string) *AIClassifier {
+	sem := make(chan struct{}, maxConcurrentAICalls)
+	for i := 0; i < maxConcurrentAICalls; i++ {
+		sem <- struct{}{}
+	}
 	return &AIClassifier{
 		client:     client,
 		categories: categories,
 		cache:      make(map[string]cachedResult),
+		semaphore:  sem,
 	}
 }
 
 // Classify determines the category of a file using the local LLM.
 func (c *AIClassifier) Classify(ctx context.Context, fi engine.FileInfo) (string, float64, error) {
-	// Check cache first
+	// Cache key is the full path to avoid false hits on same-named files in different dirs
+	cacheKey := fi.Path
+
+	// Check cache first (read lock)
 	c.mu.RLock()
-	if cached, ok := c.cache[fi.Name]; ok {
+	if cached, ok := c.cache[cacheKey]; ok {
 		c.mu.RUnlock()
 		return cached.category, cached.confidence, nil
 	}
 	c.mu.RUnlock()
 
-	// Try heuristics first
+	// Try heuristics before hitting the LLM (saves latency)
 	if cat := classifyByHeuristic(fi.Name); cat != "" {
-		c.cacheResult(fi.Name, cat, 0.9)
+		c.cacheResult(cacheKey, cat, 0.9)
 		return cat, 0.9, nil
 	}
 
-	// Read first 512 bytes of file content for context
-	contentPreview := readContentPreview(fi.Path, 512)
+	// Acquire semaphore to limit concurrent Ollama calls
+	select {
+	case <-c.semaphore:
+		defer func() { c.semaphore <- struct{}{} }()
+	case <-ctx.Done():
+		return "", 0, ctx.Err()
+	}
+
+	// Read first N bytes of file content for context
+	contentPreview := readContentPreview(fi.Path, contentPreviewBytes)
 
 	systemPrompt := c.buildSystemPrompt()
-	userPrompt := c.buildUserPrompt(fi.Name, contentPreview)
+	userPrompt := c.buildUserPrompt(fi.Name, fi.Size, contentPreview)
 
 	response, err := c.client.Chat(ctx, systemPrompt, userPrompt)
 	if err != nil {
@@ -78,28 +102,30 @@ func (c *AIClassifier) Classify(ctx context.Context, fi engine.FileInfo) (string
 		return "Other", 0.3, nil
 	}
 
-	c.cacheResult(fi.Name, category, confidence)
+	c.cacheResult(cacheKey, category, confidence)
 	return category, confidence, nil
 }
 
 func (c *AIClassifier) buildSystemPrompt() string {
-	cats := strings.Join(c.categories, ", ")
-	return fmt.Sprintf(`You are a file classification assistant. Your job is to categorize files into one of these categories: %s.
+	cats := strings.Join(c.categories, "\n- ")
+	return fmt.Sprintf(`You are a file classification assistant. Your ONLY job is to categorize files.
 
-Respond ONLY with valid JSON in this exact format:
+Available categories:
+- %s
+
+Respond with ONLY valid JSON in exactly this format (no markdown, no explanation):
 {"category": "CategoryName", "confidence": 0.85}
 
 Rules:
-- category must be EXACTLY one of the provided categories
-- confidence must be between 0.0 and 1.0
-- If unsure, use "Other" with low confidence
-- Do not include any text outside the JSON`, cats)
+- category MUST be one of the listed categories (exact match including case and special characters)
+- confidence is a float between 0.0 and 1.0
+- Use "Other" with low confidence (0.2) if truly unsure`, cats)
 }
 
-func (c *AIClassifier) buildUserPrompt(filename, contentPreview string) string {
-	prompt := fmt.Sprintf("Classify this file:\nFilename: %s", filename)
+func (c *AIClassifier) buildUserPrompt(filename string, size int64, contentPreview string) string {
+	prompt := fmt.Sprintf("Classify this file:\nFilename: %s\nSize: %d bytes", filename, size)
 	if contentPreview != "" {
-		prompt += fmt.Sprintf("\nContent preview (first 512 bytes):\n%s", contentPreview)
+		prompt += fmt.Sprintf("\nContent preview:\n%s", contentPreview)
 	}
 	return prompt
 }
@@ -110,12 +136,12 @@ func (c *AIClassifier) isValidCategory(cat string) bool {
 			return true
 		}
 	}
-	return false
+	return cat == "Other"
 }
 
-func (c *AIClassifier) cacheResult(name, category string, confidence float64) {
+func (c *AIClassifier) cacheResult(key, category string, confidence float64) {
 	c.mu.Lock()
-	c.cache[name] = cachedResult{category: category, confidence: confidence}
+	c.cache[key] = cachedResult{category: category, confidence: confidence}
 	c.mu.Unlock()
 }
 
@@ -123,15 +149,28 @@ func (c *AIClassifier) cacheResult(name, category string, confidence float64) {
 func parseClassifyResponse(response string) (string, float64, error) {
 	response = strings.TrimSpace(response)
 
+	// Some models wrap output in markdown code blocks — strip them
+	if strings.HasPrefix(response, "```") {
+		lines := strings.Split(response, "\n")
+		var filtered []string
+		for _, l := range lines {
+			if !strings.HasPrefix(l, "```") {
+				filtered = append(filtered, l)
+			}
+		}
+		response = strings.TrimSpace(strings.Join(filtered, "\n"))
+	}
+
 	var result classifyResponse
 	if err := json.Unmarshal([]byte(response), &result); err != nil {
-		return "", 0, fmt.Errorf("parsing AI response: %w (raw: %s)", err, response)
+		return "", 0, fmt.Errorf("parsing AI response: %w (raw: %.100s)", err, response)
 	}
 
 	if result.Category == "" {
 		return "Other", 0.3, nil
 	}
 
+	// Clamp confidence to valid range
 	if result.Confidence <= 0 || result.Confidence > 1 {
 		result.Confidence = 0.5
 	}
@@ -155,12 +194,30 @@ func readContentPreview(path string, maxBytes int) string {
 	}
 	buf = buf[:n]
 
-	// Check for binary content (null bytes)
+	// Check for binary content: null bytes or high non-printable byte ratio
+	nullCount := 0
 	for _, b := range buf {
 		if b == 0 {
-			return "" // Binary file, skip content preview
+			nullCount++
 		}
 	}
+	if nullCount > 0 || isLikelyBinary(buf) {
+		return "" // Binary file, skip content preview
+	}
 
-	return string(buf)
+	return strings.ToValidUTF8(string(buf), "")
+}
+
+// isLikelyBinary returns true if more than 30% of bytes are non-printable non-whitespace.
+func isLikelyBinary(buf []byte) bool {
+	if len(buf) == 0 {
+		return false
+	}
+	nonPrint := 0
+	for _, b := range buf {
+		if b < 0x09 || (b >= 0x0e && b <= 0x1f) || b == 0x7f {
+			nonPrint++
+		}
+	}
+	return float64(nonPrint)/float64(len(buf)) > 0.30
 }

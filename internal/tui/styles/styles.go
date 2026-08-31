@@ -6,7 +6,7 @@ import (
 
 // ─── Color Palette ───────────────────────────────────────────────────────────
 var (
-	// Primary gradient: deep blue → teal
+	// Primary gradient: deep indigo → teal
 	ColorPrimary   = lipgloss.Color("#6366F1") // Indigo
 	ColorSecondary = lipgloss.Color("#06B6D4") // Cyan
 	ColorAccent    = lipgloss.Color("#F59E0B") // Amber
@@ -21,6 +21,7 @@ var (
 	ColorTextMuted = lipgloss.Color("#94A3B8") // Slate 400
 	ColorPurple    = lipgloss.Color("#A855F7") // Purple
 	ColorPink      = lipgloss.Color("#EC4899") // Pink
+	ColorAI        = lipgloss.Color("#8B5CF6") // Violet (AI badge)
 )
 
 // ─── Text Styles ─────────────────────────────────────────────────────────────
@@ -55,6 +56,11 @@ var (
 	AccentStyle = lipgloss.NewStyle().
 			Foreground(ColorAccent).
 			Bold(true)
+
+	// AIBadgeStyle is used for the AI-active indicator in the header.
+	AIBadgeStyle = lipgloss.NewStyle().
+			Foreground(ColorAI).
+			Bold(true)
 )
 
 // ─── Box Styles ──────────────────────────────────────────────────────────────
@@ -62,7 +68,7 @@ var (
 	BoxStyle = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(ColorDim).
-			Padding(1, 2)
+			Padding(0, 1)
 
 	HighlightBox = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
@@ -80,7 +86,7 @@ var (
 // ─── Progress Bar Styles ─────────────────────────────────────────────────────
 var (
 	ProgressLabelStyle = lipgloss.NewStyle().
-				Width(14).
+				Width(13).
 				Foreground(ColorTextMuted)
 
 	ProgressBarFill = lipgloss.NewStyle().
@@ -90,7 +96,7 @@ var (
 				Foreground(ColorDim)
 
 	ProgressPercent = lipgloss.NewStyle().
-			Width(6).
+			Width(5).
 			Foreground(ColorAccent).
 			Bold(true)
 )
@@ -127,7 +133,7 @@ var (
 // ─── Logo ────────────────────────────────────────────────────────────────────
 const Logo = `
  ╔═══════════════════════════════════════╗
- ║   ⚡ O R G A N I C E                ║
+ ║   ⚡ O R G A N I C E  v2            ║
  ║   Smart File Organizer               ║
  ╚═══════════════════════════════════════╝`
 
@@ -145,5 +151,7 @@ var (
 
 	ConfirmUnselectedStyle = lipgloss.NewStyle().
 				Foreground(ColorTextMuted).
-				Padding(0, 3)
+				Border(lipgloss.NormalBorder()).
+				BorderForeground(ColorDim).
+				Padding(0, 2)
 )

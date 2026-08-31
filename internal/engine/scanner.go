@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ type Scanner struct {
 	cfg       *config.Config
 	targetDir string
 	recursive bool
+	logger    *slog.Logger
 }
 
 // NewScanner creates a new directory scanner.
@@ -22,12 +24,16 @@ func NewScanner(cfg *config.Config, targetDir string, recursive bool) *Scanner {
 		cfg:       cfg,
 		targetDir: targetDir,
 		recursive: recursive,
+		logger:    slog.Default(),
 	}
 }
 
 // Scan walks the target directory and sends discovered files to the returned channel.
 // It skips ignored files, hidden files, and category folders.
 // The channel is closed when scanning is complete.
+//
+// Progress events during scanning use Done=running count, TotalFiles=0 (unknown).
+// A final PhaseScanning event with TotalFiles=Done is sent after scan completes.
 func (s *Scanner) Scan(ctx context.Context, progress chan<- ProgressEvent) <-chan FileInfo {
 	out := make(chan FileInfo, 256)
 
@@ -46,6 +52,7 @@ func (s *Scanner) Scan(ctx context.Context, progress chan<- ProgressEvent) <-cha
 
 		err := filepath.WalkDir(s.targetDir, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
+				s.logger.Debug("scan error", "path", path, "err", err)
 				return nil // skip errors, don't abort
 			}
 
@@ -73,22 +80,22 @@ func (s *Scanner) Scan(ctx context.Context, progress chan<- ProgressEvent) <-cha
 				return nil
 			}
 
-			// For non-recursive mode, skip subdirectories content
-			// but still process top-level directories as items to organize
 			rel, _ := filepath.Rel(s.targetDir, path)
 			depth := len(strings.Split(rel, string(os.PathSeparator)))
-
-			if !s.recursive && d.IsDir() && depth > 1 {
-				return filepath.SkipDir
-			}
 
 			// Skip the target directory itself
 			if path == s.targetDir {
 				return nil
 			}
 
-			// Skip category folders at top level
+			// Skip category folders at top level (prevent re-organizing already organized files)
 			if d.IsDir() && depth == 1 && categoryFolders[name] {
+				return filepath.SkipDir
+			}
+
+			// For non-recursive mode, skip content inside subdirectories
+			// but still process top-level directories as items to organize
+			if !s.recursive && d.IsDir() && depth > 1 {
 				return filepath.SkipDir
 			}
 
@@ -113,13 +120,13 @@ func (s *Scanner) Scan(ctx context.Context, progress chan<- ProgressEvent) <-cha
 
 			count++
 
-			// Send progress event
+			// Send progress event: TotalFiles=0 during scan (unknown), Done=running count
 			if progress != nil {
 				select {
 				case progress <- ProgressEvent{
 					Phase:      PhaseScanning,
 					FileName:   name,
-					TotalFiles: count,
+					TotalFiles: 0, // unknown during scan
 					Done:       count,
 				}:
 				default: // non-blocking
@@ -136,8 +143,20 @@ func (s *Scanner) Scan(ctx context.Context, progress chan<- ProgressEvent) <-cha
 		})
 
 		if err != nil && err != context.Canceled {
-			// Log but don't crash
-			_ = err
+			s.logger.Error("scan walk error", "err", err)
+		}
+
+		// Send a final scan event with the accurate total
+		if progress != nil && count > 0 {
+			select {
+			case progress <- ProgressEvent{
+				Phase:      PhaseScanning,
+				FileName:   "",
+				TotalFiles: count,
+				Done:       count,
+			}:
+			default:
+			}
 		}
 	}()
 

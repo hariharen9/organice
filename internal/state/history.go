@@ -16,6 +16,7 @@ type HistoryEntry struct {
 	SHA256      string `json:"sha256,omitempty"`
 	Operation   string `json:"operation"` // "copy" | "move" | "dedup_move" | "dedup_symlink"
 	IsDir       bool   `json:"is_dir"`
+	Size        int64  `json:"size,omitempty"`
 }
 
 // Session records all operations from a single organize run.
@@ -43,7 +44,7 @@ func NewHistory() (*History, error) {
 	}
 
 	dir := filepath.Join(home, ".organice")
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("creating .organice directory: %w", err)
 	}
 
@@ -51,9 +52,12 @@ func NewHistory() (*History, error) {
 		path: filepath.Join(dir, "history.json"),
 	}
 
-	// Load existing sessions
+	// Load existing sessions (ignore errors on corrupt/missing files)
 	if data, err := os.ReadFile(h.path); err == nil {
-		json.Unmarshal(data, &h.sessions) // ignore errors on corrupt files
+		if jsonErr := json.Unmarshal(data, &h.sessions); jsonErr != nil {
+			// Corrupt history — backup and start fresh
+			_ = os.Rename(h.path, h.path+".bak")
+		}
 	}
 
 	return h, nil
@@ -79,7 +83,7 @@ func (h *History) SaveSession(session *Session) error {
 
 	h.sessions = append(h.sessions, *session)
 
-	// Keep only last 50 sessions
+	// Keep only last 50 sessions to prevent unbounded growth
 	if len(h.sessions) > 50 {
 		h.sessions = h.sessions[len(h.sessions)-50:]
 	}
@@ -96,6 +100,15 @@ func (h *History) LatestSession() *Session {
 	return &s
 }
 
+// AllSessions returns all recorded sessions (newest first).
+func (h *History) AllSessions() []Session {
+	result := make([]Session, len(h.sessions))
+	for i, s := range h.sessions {
+		result[len(h.sessions)-1-i] = s
+	}
+	return result
+}
+
 // RemoveLatest removes the latest session from history.
 func (h *History) RemoveLatest() error {
 	if len(h.sessions) == 0 {
@@ -110,10 +123,43 @@ func (h *History) SessionCount() int {
 	return len(h.sessions)
 }
 
+// writeToDisk writes the history to disk atomically using a temp file + rename.
+// This prevents corruption if the process is killed mid-write.
 func (h *History) writeToDisk() error {
 	data, err := json.MarshalIndent(h.sessions, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshaling history: %w", err)
 	}
-	return os.WriteFile(h.path, data, 0644)
+
+	dir := filepath.Dir(h.path)
+	tmpFile, err := os.CreateTemp(dir, ".history-tmp-*")
+	if err != nil {
+		return fmt.Errorf("creating temp history file: %w", err)
+	}
+	tmpPath := tmpFile.Name()
+
+	// Clean up temp file on failure
+	success := false
+	defer func() {
+		if !success {
+			tmpFile.Close()
+			os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmpFile.Write(data); err != nil {
+		return fmt.Errorf("writing history: %w", err)
+	}
+	if err := tmpFile.Sync(); err != nil {
+		return fmt.Errorf("syncing history: %w", err)
+	}
+	tmpFile.Close()
+
+	// Atomic rename
+	if err := os.Rename(tmpPath, h.path); err != nil {
+		return fmt.Errorf("committing history: %w", err)
+	}
+
+	success = true
+	return nil
 }

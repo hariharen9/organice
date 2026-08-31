@@ -1,43 +1,46 @@
 # Organice Configuration
 # Place this file as .organice.yaml in your working directory,
 # or at ~/.config/organice/config.yaml for global defaults.
+#
+# Categories defined here are MERGED with the built-in defaults.
+# To override a default category, use the same name.
+# To add a new category, use a new name.
 
 categories:
-  Documents:
-    extensions: [.pdf, .docx, .doc, .txt, .md, .rtf, .odt]
-    patterns: ["README", "LICENSE", "CHANGELOG"]
+  # Example: override the built-in Images category
   Images:
-    extensions: [.png, .jpg, .jpeg, .webp, .gif, .svg, .heic]
-  Videos:
-    extensions: [.mp4, .mov, .avi, .mkv, .webm]
-  Audio:
-    extensions: [.mp3, .wav, .flac, .aac, .ogg, .m4a]
-  "Code & Scripts":
-    extensions: [.go, .py, .js, .ts, .java, .rs, .sh]
-    patterns: ["Makefile", "Dockerfile"]
-  "Applications & Archives":
-    extensions: [.dmg, .zip, .tar, .gz, .exe, .deb, .rpm, .rar, .7z]
-  Spreadsheets:
-    extensions: [.xlsx, .xls, .csv, .ods]
-  Presentations:
-    extensions: [.pptx, .ppt, .key]
+    extensions: [.png, .jpg, .jpeg, .webp, .gif, .svg, .heic, .avif]
+
+  # Example: add a custom category not in the defaults
+  "Design Assets":
+    extensions: [.fig, .sketch, .psd, .ai, .xd]
+
+  # Example: add pattern-based matching (exact filename match)
+  "Documents & Text":
+    extensions: [.pdf, .docx, .doc, .txt, .md, .rtf, .odt]
+    patterns: ["README", "LICENSE", "CHANGELOG", "CONTRIBUTING"]
 
 ignore:
   - ".DS_Store"
   - "Thumbs.db"
+  - "desktop.ini"
   - ".git"
+  - ".svn"
   - "node_modules"
   - "__pycache__"
+  - ".vscode"
+  - ".idea"
 
 ai:
   enabled: true
-  model: "llama3.2"
+  model: "llama3.2"            # any Ollama model; try llama3.2 or mistral
   endpoint: "http://localhost:11434"
   timeout: 15s
 
 engine:
-  workers: 8
-  dedup: "move"       # "move" | "symlink" | "skip"
-  verify: true
-  dry_run: false
-  move: false          # false = copy, true = move
+  workers: 8                   # concurrent workers; 0 = auto (CPU count)
+  dedup: "move"                # "move" | "skip"  (symlink requires admin on Windows)
+  verify: true                 # SHA-256 post-copy verification
+  dry_run: false               # set true to preview without any changes
+  move: false                  # false = copy (safe), true = move (faster)
+  recursive: false             # true = organize files inside subdirectories too

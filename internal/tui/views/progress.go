@@ -7,7 +7,7 @@ import (
 	"github.com/hariharen9/organice/internal/tui/styles"
 )
 
-// ProgressBar renders a multi-line progress display.
+// ProgressBar renders a single labelled progress bar.
 type ProgressBar struct {
 	Label   string
 	Current int
@@ -32,13 +32,32 @@ func (p *ProgressBar) Update(current, total int) {
 	p.Total = total
 }
 
+// UpdateCount updates only the count (used during scanning when total is unknown).
+func (p *ProgressBar) UpdateCount(count int) {
+	p.Current = count
+	p.Total = 0 // unknown
+}
+
+// SetWidth updates the bar width.
+func (p *ProgressBar) SetWidth(w int) {
+	if w > 0 {
+		p.Width = w
+	}
+}
+
 // View renders the progress bar.
 func (p *ProgressBar) View() string {
+	labelStr := styles.ProgressLabelStyle.Render(p.Label)
+
+	// No total known (e.g. during scanning phase)
 	if p.Total <= 0 {
-		return fmt.Sprintf("%s %s",
-			styles.ProgressLabelStyle.Render(p.Label),
-			styles.MutedStyle.Render("waiting..."),
-		)
+		if p.Current > 0 {
+			return fmt.Sprintf("%s %s",
+				labelStr,
+				styles.MutedStyle.Render(fmt.Sprintf("found %d...", p.Current)),
+			)
+		}
+		return fmt.Sprintf("%s %s", labelStr, styles.MutedStyle.Render("waiting..."))
 	}
 
 	pct := float64(p.Current) / float64(p.Total)
@@ -55,7 +74,7 @@ func (p *ProgressBar) View() string {
 	pctStr := fmt.Sprintf("%3.0f%%", pct*100)
 
 	return fmt.Sprintf("%s %s %s %s",
-		styles.ProgressLabelStyle.Render(p.Label),
+		labelStr,
 		bar,
 		styles.ProgressPercent.Render(pctStr),
 		styles.MutedStyle.Render(fmt.Sprintf("(%d/%d)", p.Current, p.Total)),
@@ -64,10 +83,11 @@ func (p *ProgressBar) View() string {
 
 // MultiProgress manages multiple progress bars for the pipeline.
 type MultiProgress struct {
-	Bars     map[string]*ProgressBar
-	order    []string
-	fileName string
-	width    int
+	Bars        map[string]*ProgressBar
+	order       []string
+	fileName    string
+	category    string
+	width       int
 }
 
 // NewMultiProgress creates a multi-bar progress display with default bars.
@@ -88,15 +108,31 @@ func NewMultiProgress(width int, barNames []string) *MultiProgress {
 	return mp
 }
 
-// SetCurrentFile updates the currently processing filename.
-func (mp *MultiProgress) SetCurrentFile(name string) {
-	mp.fileName = name
+// SetBarWidth updates the width of all bars.
+func (mp *MultiProgress) SetBarWidth(w int) {
+	mp.width = w
+	for _, bar := range mp.Bars {
+		bar.SetWidth(w)
+	}
 }
 
-// Update updates a specific progress bar.
+// SetCurrentFile updates the currently processing filename and category.
+func (mp *MultiProgress) SetCurrentFile(name, category string) {
+	mp.fileName = name
+	mp.category = category
+}
+
+// Update updates a specific progress bar with known total.
 func (mp *MultiProgress) Update(name string, current, total int) {
 	if bar, ok := mp.Bars[name]; ok {
 		bar.Update(current, total)
+	}
+}
+
+// UpdateCount updates a progress bar when total is unknown (e.g. during scan).
+func (mp *MultiProgress) UpdateCount(name string, count int) {
+	if bar, ok := mp.Bars[name]; ok {
+		bar.UpdateCount(count)
 	}
 }
 
@@ -106,6 +142,7 @@ func (mp *MultiProgress) View() string {
 
 	for _, name := range mp.order {
 		if bar, ok := mp.Bars[name]; ok {
+			b.WriteString("  ")
 			b.WriteString(bar.View())
 			b.WriteString("\n")
 		}
@@ -116,10 +153,14 @@ func (mp *MultiProgress) View() string {
 		b.WriteString(styles.MutedStyle.Render("  ► "))
 		// Truncate long filenames
 		name := mp.fileName
-		if len(name) > 50 {
-			name = "..." + name[len(name)-47:]
+		maxLen := 45
+		if len(name) > maxLen {
+			name = "…" + name[len(name)-maxLen+1:]
 		}
 		b.WriteString(styles.SubtitleStyle.Render(name))
+		if mp.category != "" {
+			b.WriteString(styles.MutedStyle.Render("  →  " + mp.category))
+		}
 	}
 
 	return b.String()
