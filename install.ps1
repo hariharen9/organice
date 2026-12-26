@@ -8,7 +8,7 @@
     and sets up default configuration if needed.
 
 .PARAMETER Version
-    Optional version string to embed in the binary (default: Git tag/commit or "v3.0.0").
+    Optional version string to embed in the binary (default: Git tag/commit or "v1.0.0").
 
 .PARAMETER InstallDir
     Custom installation directory. Default is $HOME\.organice\bin on Windows
@@ -176,7 +176,7 @@ if (-not $Version) {
         } catch { }
     }
     if (-not $Version) {
-        $Version = "v3.0.0"
+        $Version = "v1.0.0"
     }
 }
 Write-Info "Build Version: $Version"

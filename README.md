@@ -2,7 +2,7 @@
 
   <img src=".github/banner.png" alt="Organice Banner" width="720" style="max-width: 100%; border-radius: 12px;" />
 
-  # ⚡ ORGANICE v3
+  # ⚡ ORGANICE v1
 
   ### **Plan-First, Magic-Byte Accurate, AI-Ready Terminal File Organizer**
   *100% offline. Zero telemetry. Inspect every decision before a single file moves.*
@@ -19,9 +19,9 @@
 
 ---
 
-## Why Organice v3?
+## Why Organice v1?
 
-Organice v3 separates **planning** from **execution**:
+Organice separates **planning** from **execution**:
 
 1. **Zero-mutation Plan first** — scan, classify, deduplicate, and reserve collision-free destinations *without touching disk*.
 2. **Interactive Plan Review TUI** — inspect every file's exact destination, method badge (`RULE`, `EXT`, `GLOB`, `REGX`, `MIME`, `PAT`, `HEUR`, `AI`), confidence, reason, SHA-256, duplicates, and collision renames. Filter, search, skip, reassign categories, or toggle Copy/Move before executing.
@@ -70,8 +70,11 @@ Duplicate modes:
 ## Quick Start
 
 ```bash
-# Build from source
-go build -ldflags "-s -w" -o organice ./cmd/organice
+# Download a pre-built binary from GitHub Releases:
+# https://github.com/hariharen9/organice/releases/latest
+
+# Or build from source
+go build -ldflags "-s -w -X main.version=v1.0.0" -o organice ./cmd/organice
 
 # Or install via scripts
 .\install.ps1      # Windows (PowerShell)

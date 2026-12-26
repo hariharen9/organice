@@ -24,7 +24,7 @@ import (
 )
 
 var (
-	version = "v3.0.0"
+	version = "v1.0.0"
 
 	cfgFile         string
 	dryRun          bool
@@ -46,7 +46,7 @@ var (
 func main() {
 	rootCmd := &cobra.Command{
 		Use:   "organice",
-		Short: "Organice v3 — Fast, Transparent, AI-Ready File Organizer",
+		Short: "Organice v1 — Fast, Transparent, AI-Ready File Organizer",
 		Long: `Organice is a fast, reliable, plan-first file organizer with
 magic-byte detection, deterministic SHA-256 deduplication, atomic writes,
 full undo journaling, optional offline Ollama AI, and an interactive TUI.`,

@@ -140,7 +140,7 @@ var (
 )
 
 // ─── Logo ────────────────────────────────────────────────────────────────────
-const Logo = ` ⚡ ORGANICE  v3  •  Smart File Organizer`
+const Logo = ` ⚡ ORGANICE  v1  •  Smart File Organizer`
 
 var LogoStyle = lipgloss.NewStyle().
 	Foreground(ColorSecondary).

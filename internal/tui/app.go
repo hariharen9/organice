@@ -60,7 +60,7 @@ type exportDoneMsg struct {
 	err      error
 }
 
-// App is the root Bubbletea model for Organice v3.
+// App is the root Bubbletea model for Organice v1.
 type App struct {
 	cfg       *config.Config
 	targetDir string

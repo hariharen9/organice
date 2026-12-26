@@ -38,7 +38,7 @@ INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
 BINARY_NAME="organice"
 DEST_BIN="$INSTALL_DIR/$BINARY_NAME"
 
-VERSION="${VERSION:-$(git -C "$SCRIPT_DIR" describe --tags --always 2>/dev/null || echo "v3.0.0")}"
+VERSION="${VERSION:-$(git -C "$SCRIPT_DIR" describe --tags --always 2>/dev/null || echo "v1.0.0")}"
 echo -e "${CYAN}[i] Build Version: ${VERSION}${NC}"
 
 # Build binary

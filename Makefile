@@ -10,7 +10,7 @@ CMD_DIR     := ./cmd/organice
 BUILD_DIR   := ./bin
 
 # Versioning
-VERSION     ?= $(shell git describe --tags --always 2>/dev/null || echo "v3.0.0")
+VERSION     ?= $(shell git describe --tags --always 2>/dev/null || echo "v1.0.0")
 COMMIT      ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 BUILD_TIME  ?= $(shell date -u '+%Y-%m-%d_%H:%M:%S' 2>/dev/null || echo "unknown")
 
