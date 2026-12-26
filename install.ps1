@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Installs Organice from source, sets up binary in user directory, and adds to PATH.
 
@@ -8,7 +8,7 @@
     and sets up default configuration if needed.
 
 .PARAMETER Version
-    Optional version string to embed in the binary (default: Git tag/commit or "v2.0.0").
+    Optional version string to embed in the binary (default: Git tag/commit or "v3.0.0").
 
 .PARAMETER InstallDir
     Custom installation directory. Default is $HOME\.organice\bin on Windows
@@ -144,7 +144,7 @@ Write-Header "Checking Prerequisites"
 $goCmd = Get-Command "go" -ErrorAction SilentlyContinue
 if (-not $goCmd) {
     Write-Err "Go compiler ('go') was not found in PATH."
-    Write-Info "Please install Go (version 1.21 or later) from: https://go.dev/dl/"
+    Write-Info "Please install Go (version 1.24 or later) from: https://go.dev/dl/"
     exit 1
 }
 
@@ -176,7 +176,7 @@ if (-not $Version) {
         } catch { }
     }
     if (-not $Version) {
-        $Version = "v2.0.0"
+        $Version = "v3.0.0"
     }
 }
 Write-Info "Build Version: $Version"

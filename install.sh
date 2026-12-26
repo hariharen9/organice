@@ -25,7 +25,7 @@ echo -e "${NC}"
 # Check prerequisites
 if ! command -v go &> /dev/null; then
     echo -e "${RED}[x] Go compiler ('go') not found in PATH.${NC}"
-    echo -e "${YELLOW}[i] Please install Go (1.21 or later) from https://go.dev/dl/${NC}"
+    echo -e "${YELLOW}[i] Please install Go (1.24 or later) from https://go.dev/dl/${NC}"
     exit 1
 fi
 
@@ -38,7 +38,7 @@ INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
 BINARY_NAME="organice"
 DEST_BIN="$INSTALL_DIR/$BINARY_NAME"
 
-VERSION="${VERSION:-$(git -C "$SCRIPT_DIR" describe --tags --always 2>/dev/null || echo "v2.0.0")}"
+VERSION="${VERSION:-$(git -C "$SCRIPT_DIR" describe --tags --always 2>/dev/null || echo "v3.0.0")}"
 echo -e "${CYAN}[i] Build Version: ${VERSION}${NC}"
 
 # Build binary

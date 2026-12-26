@@ -1,46 +1,70 @@
-# Organice Configuration
-# Place this file as .organice.yaml in your working directory,
+# Organice v3 Configuration
+# Place as .organice.yaml in your working/target directory,
 # or at ~/.config/organice/config.yaml for global defaults.
 #
-# Categories defined here are MERGED with the built-in defaults.
-# To override a default category, use the same name.
-# To add a new category, use a new name.
+# Categories defined here MERGE with built-in defaults unless replace_defaults: true.
+
+replace_defaults: false
+
+# Optional high-priority rules evaluated before extensions/magic-bytes/heuristics:
+# rules:
+#   - name: "Invoices & Tax"
+#     category: "Finance"
+#     globs: ["*invoice*", "*receipt*", "*tax*"]
+#     extensions: [".pdf"]
+#   - name: "Huge Videos"
+#     category: "Archive Videos"
+#     extensions: [".mp4", ".mkv", ".mov"]
+#     min_size: 104857600   # 100 MiB
 
 categories:
-  # Example: override the built-in Images category
+  # Override or extend built-in categories:
   Images:
-    extensions: [.png, .jpg, .jpeg, .webp, .gif, .svg, .heic, .avif]
+    extensions: [.png, .jpg, .jpeg, .webp, .gif, .svg, .heic, .avif, .jxl, .raw]
 
-  # Example: add a custom category not in the defaults
+  # Add a custom category with globs/regex:
   "Design Assets":
-    extensions: [.fig, .sketch, .psd, .ai, .xd]
-
-  # Example: add pattern-based matching (exact filename match)
-  "Documents & Text":
-    extensions: [.pdf, .docx, .doc, .txt, .md, .rtf, .odt]
-    patterns: ["README", "LICENSE", "CHANGELOG", "CONTRIBUTING"]
+    extensions: [.fig, .sketch, .psd, .ai, .xd, .blend]
+    globs: ["wireframe_*", "mockup_*"]
 
 ignore:
   - ".DS_Store"
   - "Thumbs.db"
   - "desktop.ini"
+  - ".localized"
   - ".git"
   - ".svn"
+  - ".hg"
   - "node_modules"
   - "__pycache__"
+  - ".venv"
+  - "venv"
   - ".vscode"
   - ".idea"
+  - ".organice"
+
+# Optional include / exclude globs:
+# include: ["*.pdf", "*.png"]
+# exclude: ["*.tmp", "~$*"]
 
 ai:
   enabled: true
-  model: "llama3.2"            # any Ollama model; try llama3.2 or mistral
+  model: "llama3.2"            # any pulled Ollama model
   endpoint: "http://localhost:11434"
   timeout: 15s
+  min_confidence: 0.55
+  cache_enabled: true          # persistent SHA-256 classification cache
+  redact_sensitive: true       # skip/redact .env, keys, tokens, credentials
+  max_preview_bytes: 1024
+  max_concurrent: 4
 
 engine:
-  workers: 8                   # concurrent workers; 0 = auto (CPU count)
-  dedup: "move"                # "move" | "skip"  (symlink requires admin on Windows)
-  verify: true                 # SHA-256 post-copy verification
-  dry_run: false               # set true to preview without any changes
-  move: false                  # false = copy (safe), true = move (faster)
-  recursive: false             # true = organize files inside subdirectories too
+  workers: 0                   # 0 = auto (CPU core count)
+  dedup: "move"                # "move" | "symlink" | "skip"
+  dedup_existing: false        # true = also deduplicate against existing files in output dir
+  verify: true                 # SHA-256 check (copy) / size+hash check (move)
+  dry_run: false
+  move: false                  # false = copy (safe), true = move
+  recursive: false
+  include_hidden: false        # true = include dotfiles (still respects ignore list)
+  template: ""                 # e.g. "{category}/{year}/{month}"

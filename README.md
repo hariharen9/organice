@@ -1,466 +1,192 @@
 <div align="center">
 
-  <img src=".github/banner.png" alt="Organice Banner" width="720" style="max-width: 100%; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.3);" />
+  <img src=".github/banner.png" alt="Organice Banner" width="720" style="max-width: 100%; border-radius: 12px;" />
 
-  # ⚡ O R G A N I C E
+  # ⚡ ORGANICE v3
 
-  ### **The Hyper-Fast, AI-Powered Terminal File Organizer**
-  *Turn digital chaos into pristine structure in seconds. 100% Offline. Zero telemetry. Bulletproof safety.*
+  ### **Plan-First, Magic-Byte Accurate, AI-Ready Terminal File Organizer**
+  *100% offline. Zero telemetry. Inspect every decision before a single file moves.*
 
   <p align="center">
-    <a href="https://golang.org"><img src="https://img.shields.io/badge/Go-1.21+-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go Version" /></a>
-    <a href="#-installation"><img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-6366F1?style=for-the-badge&logo=linux&logoColor=white" alt="Cross-Platform" /></a>
-    <a href="#-4-stage-intelligence-cascade"><img src="https://img.shields.io/badge/AI-100%25%20Offline%20(Ollama)-8B5CF6?style=for-the-badge&logo=ollama&logoColor=white" alt="Offline AI" /></a>
-    <a href="https://charm.sh"><img src="https://img.shields.io/badge/UI-Charm%20Bubbletea-EC4899?style=for-the-badge&logo=terminal&logoColor=white" alt="TUI" /></a>
+    <img src="https://img.shields.io/badge/Go-1.24+-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go Version" />
+    <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-6366F1?style=for-the-badge" alt="Cross-Platform" />
+    <img src="https://img.shields.io/badge/AI-Offline%20Ollama%20%2B%20Cache-8B5CF6?style=for-the-badge" alt="Offline AI" />
+    <img src="https://img.shields.io/badge/UI-Charm%20Bubbletea-EC4899?style=for-the-badge" alt="TUI" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-10B981?style=for-the-badge" alt="MIT License" /></a>
   </p>
 
-  <p align="center">
-    <a href="#-why-organice">Why Organice</a> •
-    <a href="#-key-features">Features</a> •
-    <a href="#-installation">Installation</a> •
-    <a href="#-quick-start">Quick Start</a> •
-    <a href="#-4-stage-intelligence-cascade">How AI Works</a> •
-    <a href="#-cli-reference">CLI Reference</a> •
-    <a href="#-configuration">Configuration</a>
-  </p>
-
 </div>
 
 ---
 
-## 🌪️ The Problem: Your Files Are a Warzone
+## Why Organice v3?
 
-Let’s be honest: your `~/Downloads` and `~/Desktop` folders look like a digital explosion.
+Organice v3 separates **planning** from **execution**:
 
-Thousands of loose files pile up with confusing names:
-- `IMG_4821.jpg` sitting next to `Q4_Financial_Report_FINAL_v3.pdf`
-- An extensionless file named `resume_backup` that you can't open
-- 15 duplicate `.zip` downloads eating tens of gigabytes of SSD storage
-- `Makefile`, `Dockerfile`, `.env.production`, and random python scripts scattered everywhere
-
-Traditional file organizers rely on **crude shell scripts** that blindly check extensions, crash on filename collisions, break on symlinks, and offer **zero undo protection**.
-
-**Organice changes everything.** It combines concurrent Go worker pipelines, SHA-256 deduplication, atomic file operations, and **local AI intelligence** into a single, gorgeous terminal experience.
+1. **Zero-mutation Plan first** — scan, classify, deduplicate, and reserve collision-free destinations *without touching disk*.
+2. **Interactive Plan Review TUI** — inspect every file's exact destination, method badge (`RULE`, `EXT`, `GLOB`, `REGX`, `MIME`, `PAT`, `HEUR`, `AI`), confidence, reason, SHA-256, duplicates, and collision renames. Filter, search, skip, reassign categories, or toggle Copy/Move before executing.
+3. **Bulletproof Safety & Real Verification** — atomic temp-file + fsync + rename writes, race-free destination reservation, strict SHA-256 verification (copy) and size/hash verification (move), plus crash-safe incremental undo journaling (`~/.organice/history.json`).
+4. **Honest AI Telemetry** — async Ollama probe with clear status (never fails silently), persistent content-hash classification cache, and automatic secret/credential redaction (`.env`, `*.key`, `*.pem`, `id_rsa`, `*credential*`, `*secret*`, `*token*`).
 
 ---
 
-## ⚡ The Organice Transformation
-
-```
-📂 ~/Downloads (Before: Chaos)             ✨ ~/Downloads (After: Pristine Order)
-├── IMG_4821.jpg                          ├── 🖼️ Images/
-├── screenshot_2026_08_31.png             │   ├── IMG_4821.jpg
-├── Q4_Financial_Report_FINAL_v3.pdf       │   └── screenshot_2026_08_31.png
-├── contract_draft.docx                   ├── 📕 PDF Documents/
-├── backup.tar.gz                         │   └── Q4_Financial_Report_FINAL_v3.pdf
-├── Dockerfile                            ├── 📝 Word Documents/
-├── revenue_data.csv                      │   └── contract_draft.docx
-├── song_master.wav                       ├── 📦 Applications & Archives/
-├── resume_backup        [No extension]   │   └── backup.tar.gz
-├── invoice_copy.pdf     [Duplicate]      ├── 💻 Code & Scripts/
-└── notes.md                              │   └── Dockerfile
-                                          ├── 📊 Spreadsheets/
-                                          │   └── revenue_data.csv
-                                          ├── 🎵 Audio/
-                                          │   └── song_master.wav
-                                          ├── 📄 Documents & Text/
-                                          │   ├── resume_backup     🧠 (AI classified)
-                                          │   └── notes.md
-                                          └── ♻️ Duplicates/
-                                              └── invoice_copy.pdf  🛡️ (SHA-256 deduped)
-```
-
----
-
-## 💎 Why Organice? (Feature Matrix)
-
-| Feature | ⚡ Organice | 🐚 Dumb Bash Scripts | 🐍 Generic Python Scripts | ☁️ Cloud Tools |
-| :--- | :---: | :---: | :---: | :---: |
-| **Speed** | **Instant** (Parallel Go Goroutines) | Slow (Sequential) | Moderate (GIL bottleneck) | Laggy (Network bound) |
-| **AI Classification** | **100% Local & Private** (Ollama) | ❌ None | ⚠️ Paid API keys required | ⚠️ Sends data to cloud |
-| **Terminal UI** | **Stunning Live TUI** (Bubbletea) | ❌ Raw stdout | ❌ Basic text logs | ❌ Browser GUI only |
-| **Safety & Atomic Writes**| **Temp file + Atomic Rename** | ❌ Fragile `mv` | ❌ Partial file risk | ⚠️ Sync conflicts |
-| **Integrity Check** | **SHA-256 Hash Verification** | ❌ None | ❌ None | ❌ Unknown |
-| **Duplicate Handling** | **Hash-Based Auto-Dedup** | ❌ Overwrites files | ⚠️ Basic filename check | ❌ Manual |
-| **One-Command Undo** | **Time-Travel JSON Ledger** | ❌ Destructive / Irreversible | ❌ None | ⚠️ Complex trash bins |
-| **Collision Safe** | **Auto-Renames** (`file_1.pdf`) | ❌ Overwrites silently | ⚠️ Often errors | ⚠️ Appends numbers |
-
----
-
-## 🚀 Key Highlights
-
-<table width="100%">
-<tr>
-<td width="50%" valign="top">
-
-### ⚡ Blazing Concurrent Pipeline
-Powered by Go worker pools and non-blocking streaming channels. Organize **tens of thousands of files** in under two seconds without memory bloat or pipeline stalls.
-
-### 🧠 100% Local Offline AI
-Ambiguous file? Missing extension? Organice connects to your local **Ollama** instance (`llama3.2`, `mistral`, `deepseek`, etc.) to classify content previews. **Zero cloud calls. Zero telemetry.**
-
-### 🎨 State-of-the-Art Terminal UI
-Live multi-stage progress bars, real-time dynamic width adaptation, animated spinners, category summary breakdowns, and interactive confirm prompts built on **Charmbracelet Lipgloss & Bubbletea**.
-
-</td>
-<td width="50%" valign="top">
-
-### 🛡️ Bulletproof Zero-Data-Loss Safety
-Atomic copy-then-rename guarantees that power cuts or process kills never leave corrupt files. Every operation is verified with **SHA-256 integrity checksums**.
-
-### 🔁 Smart SHA-256 Deduplication
-Identical files with different names are detected instantly. Automatically isolate duplicates into a dedicated folder, symlink them, or skip them to reclaim precious SSD space.
-
-### 🕒 Time-Travel Transaction Ledger
-Every organize run is recorded in a persistent, atomic JSON ledger (`~/.organice/history.json`). Regret a move? Run `organice undo` to instantly restore everything to its exact original location.
-
-</td>
-</tr>
-</table>
-
----
-
-## 🖥️ Live Terminal Interface
-
-```text
- ╔═══════════════════════════════════════╗
- ║   ⚡ O R G A N I C E  v2            ║
- ║   Smart File Organizer               ║
- ╚═══════════════════════════════════════╝
-
-  📂 Source: /Users/alex/Downloads
-  📁 Output: /Users/alex/Downloads
-  ⚠ DRY RUN  ⇄ MOVE  🧠 AI  ↻ RECURSIVE
-
-  Scanned      ████████████████████████████████████████ 100% (1,482/1,482)
-  Categorized  ████████████████████████████████████████ 100% (1,482/1,482)
-  Copied       ████████████████████████████████████████ 100% (1,482/1,482)
-  Verified     ████████████████████████████████████████ 100% (1,482/1,482)
-
-  ► data_export_final.csv  →  Spreadsheets
-
-  ╭────────────────────────────────────────────────────────────╮
-  │                                                            │
-  │  ✓ Files organized successfully                            │
-  │                                                            │
-  │  Category                          Files        Size       │
-  │  ────────────────────────────────────────────────────────  │
-  │  🖼️ Images                            542      2.4 GB       │
-  │  📕 PDF Documents                     314      1.1 GB       │
-  │  📦 Applications & Archives           210      4.8 GB       │
-  │  💻 Code & Scripts                    184     32.4 MB       │
-  │  📄 Documents & Text                  112     18.2 MB       │
-  │  📊 Spreadsheets                       64     84.1 MB       │
-  │  🎬 Videos                             38      9.2 GB       │
-  │  🎵 Audio                              18    142.0 MB       │
-  │  ────────────────────────────────────────────────────────  │
-  │  TOTAL                              1,482     17.7 GB       │
-  │                                                            │
-  │  ⚠ 23 duplicates found and handled                         │
-  │                                                            │
-  ╰────────────────────────────────────────────────────────────╯
-
-  Press any key to exit
-```
-
----
-
-## 🧠 4-Stage Intelligence Cascade
-
-Organice categorizes files through a tiered classification cascade designed for extreme speed and precision:
+## 5-Stage Classification Cascade
 
 ```mermaid
 flowchart TD
-    A["Discovered File"] --> B{"1. Extension Match?"}
-    B -->|"Yes: .pdf, .png, .mp4, etc."| Z1["Instant Category Match"]
-    B -->|No| C{"2. Filename Pattern?"}
-    C -->|"Yes: Makefile, Dockerfile"| Z2["Instant Pattern Match"]
-    C -->|No| D{"3. Built-in Heuristics?"}
-    D -->|"Yes: README, license, screenshots"| Z3["Instant Heuristic Match"]
-    D -->|No| E{"4. Local LLM / Ollama?"}
-    E -->|"Enabled & Available"| F["Inspect First 512 Bytes + Filename"]
-    F --> G["Local LLM Classification"]
-    G --> Z4["AI Categorized"]
-    E -->|"Disabled or Offline"| H["Fallback to 'Other' Category"]
-
-    style A fill:#1E293B,stroke:#6366F1,stroke-width:2px,color:#F8FAFC
-    style Z1 fill:#064E3B,stroke:#10B981,stroke-width:2px,color:#F8FAFC
-    style Z2 fill:#064E3B,stroke:#10B981,stroke-width:2px,color:#F8FAFC
-    style Z3 fill:#064E3B,stroke:#10B981,stroke-width:2px,color:#F8FAFC
-    style Z4 fill:#4C1D95,stroke:#8B5CF6,stroke-width:2px,color:#F8FAFC
-    style H fill:#374151,stroke:#6B7280,stroke-width:2px,color:#F8FAFC
+    A["Discovered File"] --> S1{"1. Custom Rules"}
+    S1 -->|"match"| D["Decision + Exact Reason"]
+    S1 -->|"no"| S2{"2. Compound Extension / Glob / Regex"}
+    S2 -->|"match (.tar.gz, .d.ts, .pdf, ...)"| D
+    S2 -->|"no"| S3{"3. Magic Bytes / Container / Shebang"}
+    S3 -->|"match (%PDF, PNG, DOCX/XLSX ZIP, #!...)"| D
+    S3 -->|"no"| S4{"4. Patterns & Filename Heuristics"}
+    S4 -->|"always active (even offline)"| D
+    S4 -->|"no"| S5{"5. Local AI (Ollama + SHA-256 Cache)"}
+    S5 -->|"confident"| D
+    S5 -->|"offline / low confidence"| O["Other"]
 ```
 
-1. **Extension Matching (O(1))** — Sub-millisecond lookup against 100+ built-in file formats.
-2. **Filename Patterns** — Matches exact developer conventions like `Dockerfile`, `Makefile`, `Gemfile`, `Pipfile`.
-3. **Smart Heuristics** — Regex & token heuristics detect screenshots (`screen shot *`, `img_*`), licenses, and configs.
-4. **Local LLM via Ollama** — Reads file headers and metadata safely to classify ambiguous files offline with zero data leakage.
+- **Always accurate even without AI**: Stages 1–4 (including ZIP container inspection for `.docx`/`.xlsx`/`.pptx`/`.epub`/`.jar`/`.apk` and shebang detection) run completely offline with zero LLM required.
+- **Full transparency**: Run `organice explain <file>` to inspect every stage step-by-step.
 
 ---
 
-## 📦 Installation
+## Fast Two-Phase Deterministic Deduplication
 
-Organice is distributed as a single standalone, high-performance binary with zero external runtime dependencies.
+1. **Group by exact byte size** — unique-sized files are never hashed.
+2. **Optional existing-output comparison** (`--dedup-existing`).
+3. **Parallel partial hash** (size + head 64 KiB + tail 64 KiB) for same-size buckets.
+4. **Parallel full streaming SHA-256** only for partial-hash collisions.
+5. **Deterministic winner selection** — pre-existing output file > clean name (prefers `report.pdf` over `report (1).pdf`) > oldest modified time > shortest path.
 
-### 🌟 Quick Automated Install (Recommended)
-
-#### Windows (PowerShell)
-```powershell
-# Installs to ~/.organice/bin, builds from source, and adds to User PATH
-.\install.ps1
-```
-
-#### macOS & Linux (Makefile or Shell Script)
-```bash
-# Using Makefile
-make install
-
-# Or using standalone bash script
-chmod +x ./install.sh && ./install.sh
-```
+Duplicate modes:
+- `move` (default): moves duplicates into `Duplicates/` (fully undoable).
+- `symlink`: replaces duplicates with symlinks pointing to the *final* destination of the kept original (Unix/macOS).
+- `skip`: leaves duplicates untouched and skips copying/moving them.
 
 ---
 
-### 🔨 Manual Build / Go Install
+## Quick Start
 
 ```bash
-# Go Install directly from repository
-go install github.com/hariharen9/organice/cmd/organice@latest
-
-# Or build manually from source
-git clone https://github.com/hariharen9/organice.git
-cd organice
+# Build from source
 go build -ldflags "-s -w" -o organice ./cmd/organice
+
+# Or install via scripts
+.\install.ps1      # Windows (PowerShell)
+./install.sh       # macOS / Linux
+make install       # Makefile
 ```
 
----
+### Common Commands
 
-### 🦙 Optional: Enable Local AI with Ollama
-
-Organice works out of the box without AI. To enable intelligent deep classification for extensionless files:
-
-1. Install [Ollama](https://ollama.com)
-2. Pull any compact model (e.g., Llama 3.2 or Mistral):
-   ```bash
-   ollama pull llama3.2
-   ```
-3. That’s it! Organice will automatically detect Ollama when running.
-
----
-
-## 🎯 Quick Start Guide
-
-### 1. Preview Without Modifying Anything (`--dry-run`)
-Always test safely first! Dry-run simulates the entire scan, categorization, and deduplication with zero disk writes:
 ```bash
-organice run ~/Downloads --dry-run
-```
+# Interactive Plan Review (safe copy mode by default)
+organice run ~/Downloads
 
-### 2. Organize with Move Mode (Fast & Clean)
-Moves files directly into their respective category folders instead of copying:
-```bash
-organice run ~/Downloads --move
-```
+# Skip review prompt & move recursively
+organice run ~/Downloads --recursive --move --yes
 
-### 3. Organize Subdirectories Recursively (`-r`)
-Organize files throughout deep nested directory trees:
-```bash
-organice run ~/Projects/MessyFolder --recursive --move
-```
+# Preview plan only without modifying anything
+organice run ~/Downloads --plan
+organice run ~/Downloads --plan --json
 
-### 4. Organize Into a Separate Destination (`--output-dir`)
-Keep your source folder untouched or organize directly into an external SSD:
-```bash
-organice run ~/Downloads --output-dir ~/OrganizedVault --move
-```
+# Headless / scriptable execution with CSV or JSON report
+organice run ~/Downloads --no-tui --move --report report.csv
+organice run ~/Downloads --no-tui --json
 
-### 5. Browse Session History & Time Travel
-View all previous operations with timestamps and file tallies:
-```bash
+# Date-based destination folders
+organice run ~/Photos --template "{category}/{year}/{month}" --move
+
+# Explain step-by-step how a file is classified
+organice explain ~/Downloads/mystery_backup
+
+# Manage configuration
+organice config init
+organice config check
+organice config show
+
+# History & Undo (latest or specific session ID)
 organice sessions
+organice undo --dry-run
+organice undo
+organice undo <session-id>
 ```
 
-### 6. Undo Everything Instantly
-One command rolls back the last organize session, moving every file back to its exact origin:
-```bash
-organice undo
-```
+### Interactive Plan Review Keys
+
+| Key | Action |
+| :--- | :--- |
+| `↑` / `↓` or `j` / `k` | Navigate files & inspect details |
+| `1`–`6` | Filter: All / AI / Dups / Collisions / Other / Skipped |
+| `/` | Live search by filename, category, method, or reason |
+| `Space` | Toggle skip/include for highlighted file |
+| `c` | Cycle target category for highlighted file |
+| `m` | Toggle `COPY` ↔ `MOVE` mode live (recomputes paths) |
+| `Enter` | Approve & execute plan |
+| `q` / `Esc` | Cancel safely (zero files touched) |
+
+### Post-Run Summary Keys
+
+| Key | Action |
+| :--- | :--- |
+| `e` | Export timestamped JSON + CSV reports |
+| `l` | Toggle scrollable log/warning/error viewer |
+| `u` | Undo this session immediately |
+| `q` / `Enter` | Exit |
 
 ---
 
-## 🔧 CLI Command & Flag Reference
+## CLI Reference
 
 ```text
-Usage:
-  organice [command]
-
-Available Commands:
-  run [directory]   Scan, categorize, and organize target directory (default: current dir)
-  sessions          List all recorded organize sessions in history
-  undo              Reverse the most recent organize operation
-  help              Help about any command
+Commands:
+  run [directory]   Scan, plan, review, and organize files
+  explain <file>    Trace all 5 classification stages for a file
+  config init       Write a starter .organice.yaml
+  config check      Validate active config
+  config show       Print effective merged config as YAML
+  sessions          List recorded sessions (supports --json)
+  undo [id]         Reverse latest or specified session (supports --dry-run)
+  completion        Generate shell completions (bash, zsh, fish, powershell)
 
 Global Flags:
-      --config string       Path to custom YAML config file (default: .organice.yaml)
-      --dry-run             Preview all actions without modifying or moving files
-  -m, --move                Move files instead of copying (faster, no leftover originals)
-      --no-ai               Disable local AI classification entirely
-      --output-dir string   Organize files into a distinct destination directory
+      --config string       Path to custom YAML config file
+      --dedup string        Duplicate handling: move | symlink | skip
+      --dedup-existing      Also deduplicate against existing files in output dir
+      --dry-run             Preview changes without modifying files
+      --exclude strings     Exclude filenames matching glob patterns
+      --include strings     Only include filenames matching glob patterns
+      --include-hidden      Include dotfiles (still respects ignore list)
+  -m, --move                Move files instead of copying
+      --no-ai               Disable local AI classification
+      --no-verify           Skip post-operation integrity verification
+      --output-dir string   Organize into a separate destination directory
   -r, --recursive           Scan subdirectories recursively
-  -v, --verbose             Enable detailed debug logs via slog
-      --workers int         Number of concurrent worker goroutines (default: CPU core count)
-      --version             Display version and build information
+      --template string     Destination template (e.g. "{category}/{year}/{month}")
+  -v, --verbose             Enable debug logging
+      --workers int         Concurrent worker count (0 = CPU count)
 ```
 
 ---
 
-## ⚙️ Configuration (`.organice.yaml`)
+## Configuration (`.organice.yaml`)
 
-Organice uses a smart **merge configuration engine**. Custom rules defined in `.organice.yaml` (in current working directory) or `~/.config/organice/config.yaml` (global) **extend** the built-in defaults rather than wiping them out.
+See [`.organice.yaml.example`](.organice.yaml.example) for a full documented template. Config lookup order: `--config` > `./.organice.yaml` > `~/.config/organice/config.yaml`.
 
-```yaml
-# ~/.config/organice/config.yaml or ./.organice.yaml
-
-# 1. Custom Categories (Merged with built-in defaults)
-categories:
-  "Design Assets":
-    extensions: [.fig, .sketch, .psd, .ai, .xd, .blend]
-    patterns: ["Wireframe", "Mockup"]
-    
-  "3D & CAD":
-    extensions: [.stl, .obj, .step, .gcode, .fbx]
-
-  # Override or extend existing categories:
-  Images:
-    extensions: [.png, .jpg, .jpeg, .webp, .gif, .svg, .heic, .avif, .raw]
-
-# 2. Ignored Files & Directories
-ignore:
-  - ".DS_Store"
-  - "Thumbs.db"
-  - "desktop.ini"
-  - ".git"
-  - "node_modules"
-  - "__pycache__"
-  - ".venv"
-
-# 3. Offline Local AI Settings
-ai:
-  enabled: true
-  model: "llama3.2"                  # Any Ollama model: llama3.2, mistral, qwen2.5
-  endpoint: "http://localhost:11434"
-  timeout: 15s
-
-# 4. Engine Tuning
-engine:
-  workers: 0                         # 0 = Auto-detect CPU cores
-  dedup: "move"                      # "move" | "skip"
-  verify: true                       # SHA-256 post-operation validation
-  dry_run: false
-  move: false                        # Default to safe copy mode
-  recursive: false                   # Scan subfolders recursively
-```
+Built-in defaults include **17 categories** (plus `Directories`, `Duplicates`, and `Other`), compound extensions (`.tar.gz`, `.d.ts`, `.env.local`, etc.), priority custom rules, pointer-safe boolean overrides (`verify: false` works as expected), and strict validation.
 
 ---
 
-## 📂 18 Built-In Categories & 100+ Formats
-
-Organice recognizes virtually every standard file type out of the box:
-
-| Category | Representative Extensions & Patterns |
-| :--- | :--- |
-| 📦 **Applications & Archives** | `.zip` `.tar` `.gz` `.tgz` `.rar` `.7z` `.dmg` `.exe` `.deb` `.rpm` `.iso` `.jar` |
-| 📕 **PDF Documents** | `.pdf` |
-| 📝 **Word Documents** | `.docx` `.doc` `.odt` `.rtf` |
-| 📊 **Spreadsheets** | `.xlsx` `.xls` `.csv` `.ods` `.tsv` |
-| 📽️ **Presentations** | `.pptx` `.ppt` `.key` `.odp` |
-| 🖼️ **Images** | `.png` `.jpg` `.jpeg` `.webp` `.gif` `.svg` `.heic` `.avif` `.tiff` `.bmp` `.raw` |
-| 🎬 **Videos** | `.mp4` `.mov` `.avi` `.mkv` `.webm` `.flv` `.m4v` `.wmv` |
-| 🎵 **Audio** | `.mp3` `.wav` `.flac` `.aac` `.ogg` `.m4a` `.wma` `.aiff` |
-| 💻 **Code & Scripts** | `.go` `.py` `.js` `.ts` `.rs` `.c` `.cpp` `.java` `.sh` `.ps1` + `Makefile` `Dockerfile` |
-| ⚙️ **Data & Config** | `.json` `.yaml` `.yml` `.xml` `.toml` `.env` `.ini` `.conf` `.sql` |
-| 📄 **Documents & Text** | `.txt` `.md` `.log` `.tex` `.rst` + `README` `LICENSE` `CHANGELOG` |
-| 🌐 **Web Files** | `.html` `.htm` `.css` `.scss` `.sass` `.less` |
-| 🔤 **Fonts** | `.ttf` `.otf` `.woff` `.woff2` `.eot` |
-| 🗄️ **Databases** | `.db` `.sqlite` `.sqlite3` `.sql` `.mdb` |
-| 🎨 **Design Files** | `.psd` `.ai` `.sketch` `.fig` `.xd` `.indd` |
-| 📚 **eBooks** | `.epub` `.mobi` `.azw` `.azw3` `.fb2` |
-| 📅 **Calendar & Contacts**| `.ics` `.vcf` `.vcard` |
-| 📁 **Directories** | Uncategorized subfolders (when non-recursive) |
-
----
-
-## 🛡️ Safety & Architecture Blueprint
-
-```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                          ORGANICE CLI ENGINE                           │
-└──────────────────────────────────┬─────────────────────────────────────┘
-                                   │
-                                   ▼
-                   ┌───────────────────────────────┐
-                   │        Directory Scanner      │ ◄── Respects .ignore & skips category folders
-                   └───────────────┬───────────────┘
-                                   │
-                                   ▼
-                   ┌───────────────────────────────┐
-                   │    SHA-256 Deduplication      │ ◄── Detects exact byte-for-byte duplicates
-                   └───────────────┬───────────────┘
-                                   │
-                                   ▼
-                   ┌───────────────────────────────┐
-                   │  4-Stage Intelligence Cascade │ ◄── Extension ➔ Pattern ➔ Heuristic ➔ AI
-                   └───────────────┬───────────────┘
-                                   │
-                                   ▼
-                   ┌───────────────────────────────┐
-                   │   Atomic WorkerPool (Copy/Move)│ ◄── Safe temp file write + atomic rename
-                   └───────────────┬───────────────┘
-                                   │
-                                   ▼
-                   ┌───────────────────────────────┐
-                   │   SHA-256 Post-Verification   │ ◄── Byte-match check before finalizing
-                   └───────────────┬───────────────┘
-                                   │
-                                   ▼
-                   ┌───────────────────────────────┐
-                   │  Atomic Transaction Ledger    │ ◄── Writes undo session to history.json
-                   └───────────────────────────────┘
-```
-
-- **Atomic File Operations**: Organice never writes directly to a destination file. It streams into a temporary hidden file first, checks buffer flush integrity, and atomically renames.
-- **Context Cancellation**: Pressing `q` or `Ctrl+C` immediately halts all background goroutines cleanly without leaving dangling temp files.
-- **Safety Collision Resolver**: If `invoice.pdf` already exists in the destination, Organice seamlessly resolves it to `invoice_1.pdf`, `invoice_2.pdf`, preventing silent overwrites.
-
----
-
-## 🤝 Contributing
-
-Contributions make open-source magical! We welcome pull requests, bug reports, and suggestions.
+## Development
 
 ```bash
-# 1. Fork & clone repository
-git clone https://github.com/hariharen9/organice.git
-cd organice
-
-# 2. Run tests and static analysis
-make test
-make vet
-
-# 3. Test build
-make build
+go vet ./...
+go test -v ./...        # add -race on Linux/macOS
+go build -o organice ./cmd/organice
 ```
 
----
+## License
 
-## 📜 License
-
-Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for more details.
-
-<div align="center">
-  <br/>
-  <strong>⚡ Stop drowning in messy files. Let Organice organize your digital world.</strong>
-  <br/><br/>
-  Crafted with ❤️ by <a href="https://github.com/hariharen9">Hariharen</a>
-</div>
+MIT — see [`LICENSE`](LICENSE).

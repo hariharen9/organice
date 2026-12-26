@@ -6,83 +6,105 @@ import (
 	"os"
 )
 
-// Verifier checks that files were copied correctly.
-// For copy mode: compares SHA-256 hashes of source and destination.
-// For move mode: verifies the destination exists and has the expected size.
+// Verifier validates integrity of executed operations and returns real errors on mismatch.
 type Verifier struct {
-	dryRun   bool
-	moveMode bool
+	dryRun bool
 }
 
-// NewVerifier creates a new verifier.
-func NewVerifier(dryRun, moveMode bool) *Verifier {
-	return &Verifier{dryRun: dryRun, moveMode: moveMode}
+// NewVerifier creates a new Verifier.
+func NewVerifier(dryRun bool) *Verifier {
+	return &Verifier{dryRun: dryRun}
 }
 
-// Verify checks the integrity of a copy/move operation.
-func (v *Verifier) Verify(ctx context.Context, result CopyResult) (VerifyResult, error) {
-	vr := VerifyResult{
-		Source:      result.Source,
-		SourceName:  result.SourceName,
-		Destination: result.Destination,
-		Category:    result.Category,
+// Verify checks one executed PlanItem and returns (verifyMode, error).
+// verifyMode is one of "sha256", "size", "symlink", "none".
+func (v *Verifier) Verify(ctx context.Context, item PlanItem) (string, error) {
+	if v.dryRun || item.UserSkipped || item.Action == ActionSkip || item.Action == ActionDedupSkip {
+		return "none", nil
 	}
 
-	// Nothing to verify for dry-runs or skipped files
-	if v.dryRun || result.DryRun || result.Skipped {
-		vr.Match = true
-		return vr, nil
-	}
-
-	// Don't verify files that had copy errors
-	if result.Error != nil {
-		vr.Error = fmt.Errorf("skipping verification for failed copy: %w", result.Error)
-		return vr, nil
-	}
-
-	// Check context cancellation
 	select {
 	case <-ctx.Done():
-		vr.Error = ctx.Err()
-		return vr, ctx.Err()
+		return "none", ctx.Err()
 	default:
 	}
 
-	// Move mode: source is gone, verify destination exists with correct size
-	if v.moveMode {
-		info, err := os.Stat(result.Destination)
+	switch item.Action {
+	case ActionDedupSymlink:
+		info, err := os.Lstat(item.Path)
 		if err != nil {
-			vr.Error = fmt.Errorf("destination missing after move %s: %w", result.SourceName, err)
-			return vr, nil
+			return "symlink", fmt.Errorf("stat symlink %s: %w", item.Name, err)
 		}
-		// Size check (only for files, not dirs)
-		if result.Size > 0 && info.Size() != result.Size {
-			vr.Error = fmt.Errorf("size mismatch after move %s: expected=%d got=%d",
-				result.SourceName, result.Size, info.Size())
-			return vr, nil
+		if info.Mode()&os.ModeSymlink == 0 {
+			return "symlink", fmt.Errorf("%s is not a symlink after dedup_symlink", item.Name)
 		}
-		vr.Match = true
-		return vr, nil
+		return "symlink", nil
+
+	case ActionCopy:
+		if item.IsDir {
+			info, err := os.Stat(item.Destination)
+			if err != nil || !info.IsDir() {
+				return "size", fmt.Errorf("destination directory missing or invalid: %s", item.Destination)
+			}
+			gotSize := dirSize(ctx, item.Destination)
+			if item.Size > 0 && gotSize != item.Size {
+				return "size", fmt.Errorf("directory size mismatch for %s: expected=%d got=%d", item.Name, item.Size, gotSize)
+			}
+			return "size", nil
+		}
+
+		srcHash, err := HashFile(item.Path)
+		if err != nil {
+			return "sha256", fmt.Errorf("hashing source %s: %w", item.Name, err)
+		}
+		dstHash, err := HashFile(item.Destination)
+		if err != nil {
+			return "sha256", fmt.Errorf("hashing destination %s: %w", item.Name, err)
+		}
+		if srcHash != dstHash {
+			return "sha256", fmt.Errorf("SHA-256 mismatch for %s: src=%s dst=%s",
+				item.Name, srcHash[:minInt(12, len(srcHash))], dstHash[:minInt(12, len(dstHash))])
+		}
+		return "sha256", nil
+
+	case ActionMove, ActionDedupMove:
+		info, err := os.Stat(item.Destination)
+		if err != nil {
+			return "size", fmt.Errorf("destination missing after move %s: %w", item.Name, err)
+		}
+		if item.IsDir {
+			if !info.IsDir() {
+				return "size", fmt.Errorf("expected directory at %s", item.Destination)
+			}
+			gotSize := dirSize(ctx, item.Destination)
+			if item.Size > 0 && gotSize != item.Size {
+				return "size", fmt.Errorf("directory size mismatch after move %s: expected=%d got=%d", item.Name, item.Size, gotSize)
+			}
+			return "size", nil
+		}
+		if info.Size() != item.Size {
+			return "size", fmt.Errorf("size mismatch after move %s: expected=%d got=%d", item.Name, item.Size, info.Size())
+		}
+		// If we already know the full SHA-256 (e.g. dedup_move), verify it directly!
+		if item.SHA256 != "" {
+			gotHash, err := HashFile(item.Destination)
+			if err != nil {
+				return "sha256", fmt.Errorf("hashing moved destination %s: %w", item.Name, err)
+			}
+			if gotHash != item.SHA256 {
+				return "sha256", fmt.Errorf("SHA-256 mismatch after move %s", item.Name)
+			}
+			return "sha256", nil
+		}
+		return "size", nil
 	}
 
-	// Copy mode: full SHA-256 comparison
-	srcHash, err := hashFile(result.Source)
-	if err != nil {
-		vr.Error = fmt.Errorf("hashing source %s: %w", result.SourceName, err)
-		return vr, nil
-	}
+	return "none", nil
+}
 
-	dstHash, err := hashFile(result.Destination)
-	if err != nil {
-		vr.Error = fmt.Errorf("hashing destination %s: %w", result.SourceName, err)
-		return vr, nil
+func minInt(a, b int) int {
+	if a < b {
+		return a
 	}
-
-	vr.Match = srcHash == dstHash
-	if !vr.Match {
-		vr.Error = fmt.Errorf("hash mismatch for %s: src=%s dst=%s",
-			result.SourceName, srcHash[:16], dstHash[:16])
-	}
-
-	return vr, nil
+	return b
 }

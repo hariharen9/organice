@@ -2,159 +2,301 @@ package ai
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
-	"github.com/hariharen9/organice/internal/engine"
+	"github.com/hariharen9/organice/internal/config"
+	"github.com/hariharen9/organice/internal/detect"
 )
 
-const (
-	// maxConcurrentAICalls limits how many requests fly to Ollama at once.
-	maxConcurrentAICalls = 4
-	// contentPreviewBytes is how many bytes of file content to send for context.
-	contentPreviewBytes = 512
-)
-
-// AIClassifier implements engine.Classifier using a local LLM via Ollama.
-type AIClassifier struct {
-	client     *Client
-	categories []string
-
-	mu        sync.RWMutex
-	cache     map[string]cachedResult // key: file path
-	semaphore chan struct{}            // limits concurrent Ollama calls
+// ClassifyRequest describes a file handed to the AI classifier.
+type ClassifyRequest struct {
+	Path      string
+	Name      string
+	Size      int64
+	SHA256    string
+	MIMEHint  string
+	LabelHint string
 }
 
-type cachedResult struct {
-	category   string
-	confidence float64
+// ClassifyResult is the validated result returned by AIClassifier.
+type ClassifyResult struct {
+	Category   string
+	Confidence float64
+	Reason     string
+	Model      string
+	Cached     bool
 }
 
-// classifyResponse is the expected JSON response from the LLM.
 type classifyResponse struct {
 	Category   string  `json:"category"`
 	Confidence float64 `json:"confidence"`
+	Reason     string  `json:"reason,omitempty"`
 }
 
-// NewAIClassifier creates a new AI-powered file classifier.
-func NewAIClassifier(client *Client, categories []string) *AIClassifier {
-	sem := make(chan struct{}, maxConcurrentAICalls)
-	for i := 0; i < maxConcurrentAICalls; i++ {
-		sem <- struct{}{}
-	}
-	return &AIClassifier{
-		client:     client,
-		categories: categories,
-		cache:      make(map[string]cachedResult),
-		semaphore:  sem,
+var secretLineRe = regexp.MustCompile(`(?i)\b(api[_-]?key|secret|token|password|passwd|bearer|private[_-]?key)\s*[:=]\s*\S+`)
+
+// AIClassifier classifies ambiguous files using a local Ollama LLM with
+// content-hash caching, concurrency limiting, and secret redaction.
+type AIClassifier struct {
+	client          *Client
+	categories      []string
+	canonMap        map[string]string // lowercase -> canonical name
+	cache           *Cache
+	redactSensitive bool
+	maxPreviewBytes int
+	semaphore       chan struct{}
+
+	mu        sync.RWMutex
+	memCache  map[string]ClassifyResult
+	active    atomic.Int64
+	calls     atomic.Int64
+	cacheHits atomic.Int64
+	onStart   func(filename string)
+}
+
+// ClassifierOption configures an AIClassifier.
+type ClassifierOption func(*AIClassifier)
+
+// WithCache attaches a persistent JSON cache.
+func WithCache(c *Cache) ClassifierOption {
+	return func(ac *AIClassifier) { ac.cache = c }
+}
+
+// WithRedactSensitive toggles skipping/redacting sensitive file contents.
+func WithRedactSensitive(redact bool) ClassifierOption {
+	return func(ac *AIClassifier) { ac.redactSensitive = redact }
+}
+
+// WithMaxPreviewBytes limits how many bytes of text preview are sent to the model.
+func WithMaxPreviewBytes(n int) ClassifierOption {
+	return func(ac *AIClassifier) { ac.maxPreviewBytes = n }
+}
+
+// WithMaxConcurrent sets max parallel Ollama requests.
+func WithMaxConcurrent(n int) ClassifierOption {
+	return func(ac *AIClassifier) {
+		if n < 1 {
+			n = 1
+		}
+		ac.semaphore = make(chan struct{}, n)
 	}
 }
 
-// Classify determines the category of a file using the local LLM.
-func (c *AIClassifier) Classify(ctx context.Context, fi engine.FileInfo) (string, float64, error) {
-	// Cache key is the full path to avoid false hits on same-named files in different dirs
-	cacheKey := fi.Path
+// WithOnStart registers a callback invoked right before querying the LLM for a file.
+func WithOnStart(fn func(filename string)) ClassifierOption {
+	return func(ac *AIClassifier) { ac.onStart = fn }
+}
 
-	// Check cache first (read lock)
+// NewAIClassifier creates a new AI classifier.
+func NewAIClassifier(client *Client, categories []string, opts ...ClassifierOption) *AIClassifier {
+	sorted := append([]string(nil), categories...)
+	sort.Strings(sorted)
+
+	canon := make(map[string]string, len(sorted)+1)
+	for _, c := range sorted {
+		canon[strings.ToLower(c)] = c
+	}
+	canon["other"] = "Other"
+
+	ac := &AIClassifier{
+		client:          client,
+		categories:      sorted,
+		canonMap:        canon,
+		redactSensitive: true,
+		maxPreviewBytes: 1024,
+		semaphore:       make(chan struct{}, 4),
+		memCache:        make(map[string]ClassifyResult),
+	}
+	for _, opt := range opts {
+		opt(ac)
+	}
+	return ac
+}
+
+// ActiveCount returns the number of in-flight Ollama requests.
+func (c *AIClassifier) ActiveCount() int { return int(c.active.Load()) }
+
+// CallsMade returns the total number of live Ollama requests made.
+func (c *AIClassifier) CallsMade() int { return int(c.calls.Load()) }
+
+// CacheHits returns how many classifications were served from cache.
+func (c *AIClassifier) CacheHits() int { return int(c.cacheHits.Load()) }
+
+// SaveCache persists the persistent cache if dirty.
+func (c *AIClassifier) SaveCache() error {
+	if c.cache == nil {
+		return nil
+	}
+	return c.cache.Save()
+}
+
+// Classify analyzes a file using cache first, then the local Ollama model.
+func (c *AIClassifier) Classify(ctx context.Context, req ClassifyRequest) (ClassifyResult, error) {
+	model := c.client.Model()
+
+	// 1. In-memory path cache.
 	c.mu.RLock()
-	if cached, ok := c.cache[cacheKey]; ok {
+	if cached, ok := c.memCache[req.Path]; ok {
 		c.mu.RUnlock()
-		return cached.category, cached.confidence, nil
+		c.cacheHits.Add(1)
+		return cached, nil
 	}
 	c.mu.RUnlock()
 
-	// Try heuristics before hitting the LLM (saves latency)
-	if cat := classifyByHeuristic(fi.Name); cat != "" {
-		c.cacheResult(cacheKey, cat, 0.9)
-		return cat, 0.9, nil
+	// 2. Persistent content-hash cache (compute a quick prefix hash if SHA-256 not provided).
+	hashKey := req.SHA256
+	if hashKey == "" && c.cache != nil {
+		hashKey = quickContentKey(req.Path, req.Name, req.Size)
 	}
-
-	// Acquire semaphore to limit concurrent Ollama calls
-	select {
-	case <-c.semaphore:
-		defer func() { c.semaphore <- struct{}{} }()
-	case <-ctx.Done():
-		return "", 0, ctx.Err()
-	}
-
-	// Read first N bytes of file content for context
-	contentPreview := readContentPreview(fi.Path, contentPreviewBytes)
-
-	systemPrompt := c.buildSystemPrompt()
-	userPrompt := c.buildUserPrompt(fi.Name, fi.Size, contentPreview)
-
-	response, err := c.client.Chat(ctx, systemPrompt, userPrompt)
-	if err != nil {
-		return "", 0, fmt.Errorf("AI classification failed: %w", err)
-	}
-
-	category, confidence, err := parseClassifyResponse(response)
-	if err != nil {
-		return "", 0, err
-	}
-
-	// Validate category is in our known list
-	if !c.isValidCategory(category) {
-		return "Other", 0.3, nil
-	}
-
-	c.cacheResult(cacheKey, category, confidence)
-	return category, confidence, nil
-}
-
-func (c *AIClassifier) buildSystemPrompt() string {
-	cats := strings.Join(c.categories, "\n- ")
-	return fmt.Sprintf(`You are a file classification assistant. Your ONLY job is to categorize files.
-
-Available categories:
-- %s
-
-Respond with ONLY valid JSON in exactly this format (no markdown, no explanation):
-{"category": "CategoryName", "confidence": 0.85}
-
-Rules:
-- category MUST be one of the listed categories (exact match including case and special characters)
-- confidence is a float between 0.0 and 1.0
-- Use "Other" with low confidence (0.2) if truly unsure`, cats)
-}
-
-func (c *AIClassifier) buildUserPrompt(filename string, size int64, contentPreview string) string {
-	prompt := fmt.Sprintf("Classify this file:\nFilename: %s\nSize: %d bytes", filename, size)
-	if contentPreview != "" {
-		prompt += fmt.Sprintf("\nContent preview:\n%s", contentPreview)
-	}
-	return prompt
-}
-
-func (c *AIClassifier) isValidCategory(cat string) bool {
-	for _, valid := range c.categories {
-		if strings.EqualFold(valid, cat) {
-			return true
+	if c.cache != nil && hashKey != "" {
+		if ce, ok := c.cache.Get(hashKey, model); ok {
+			if canon, valid := c.canonMap[strings.ToLower(ce.Category)]; valid {
+				res := ClassifyResult{
+					Category:   canon,
+					Confidence: ce.Confidence,
+					Reason:     ce.Reason,
+					Model:      model,
+					Cached:     true,
+				}
+				c.storeMem(req.Path, res)
+				c.cacheHits.Add(1)
+				return res, nil
+			}
 		}
 	}
-	return cat == "Other"
+
+	// 3. Concurrency semaphore.
+	select {
+	case c.semaphore <- struct{}{}:
+		defer func() { <-c.semaphore }()
+	case <-ctx.Done():
+		return ClassifyResult{}, ctx.Err()
+	}
+
+	c.active.Add(1)
+	defer c.active.Add(-1)
+	c.calls.Add(1)
+	if c.onStart != nil {
+		c.onStart(req.Name)
+	}
+
+	// 4. Safe preview read (skips binary & sensitive files).
+	preview := ""
+	redactedNote := ""
+	if c.redactSensitive && config.IsSensitive(req.Name) {
+		redactedNote = "(content omitted: sensitive filename)"
+	} else if c.maxPreviewBytes > 0 {
+		preview = readContentPreview(req.Path, c.maxPreviewBytes, c.redactSensitive)
+	}
+
+	sysPrompt := c.buildSystemPrompt()
+	userPrompt := buildUserPrompt(req, preview, redactedNote)
+
+	raw, err := c.client.Chat(ctx, sysPrompt, userPrompt)
+	if err != nil {
+		return ClassifyResult{}, fmt.Errorf("AI classification failed: %w", err)
+	}
+
+	parsed, err := parseClassifyResponse(raw)
+	if err != nil {
+		return ClassifyResult{}, err
+	}
+
+	canon, ok := c.canonMap[strings.ToLower(strings.TrimSpace(parsed.Category))]
+	if !ok {
+		return ClassifyResult{
+			Category:   "Other",
+			Confidence: 0.2,
+			Reason:     fmt.Sprintf("AI (%s) suggested unknown category %q", model, parsed.Category),
+			Model:      model,
+		}, nil
+	}
+
+	reason := strings.TrimSpace(parsed.Reason)
+	if reason == "" {
+		reason = fmt.Sprintf("classified by %s", model)
+	}
+
+	res := ClassifyResult{
+		Category:   canon,
+		Confidence: parsed.Confidence,
+		Reason:     reason,
+		Model:      model,
+	}
+
+	c.storeMem(req.Path, res)
+	if c.cache != nil && hashKey != "" {
+		c.cache.Set(hashKey, model, CacheEntry{
+			Category:   res.Category,
+			Confidence: res.Confidence,
+			Reason:     res.Reason,
+		})
+	}
+
+	return res, nil
 }
 
-func (c *AIClassifier) cacheResult(key, category string, confidence float64) {
+func (c *AIClassifier) storeMem(path string, res ClassifyResult) {
 	c.mu.Lock()
-	c.cache[key] = cachedResult{category: category, confidence: confidence}
+	c.memCache[path] = res
 	c.mu.Unlock()
 }
 
-// parseClassifyResponse extracts category and confidence from the LLM JSON response.
-func parseClassifyResponse(response string) (string, float64, error) {
+func (c *AIClassifier) buildSystemPrompt() string {
+	var b strings.Builder
+	b.WriteString("You are a precise file classification assistant.\n")
+	b.WriteString("Pick the single best category from this list:\n")
+	for _, cat := range c.categories {
+		b.WriteString("- ")
+		b.WriteString(cat)
+		b.WriteByte('\n')
+	}
+	b.WriteString("- Other\n\n")
+	b.WriteString(`Respond ONLY with valid JSON:
+{"category": "ExactCategoryName", "confidence": 0.85, "reason": "short 4-10 word explanation"}
+
+Rules:
+- category MUST match one of the listed names exactly.
+- confidence MUST be a number between 0.0 and 1.0.
+- Use "Other" with confidence <= 0.3 if unsure.`)
+	return b.String()
+}
+
+func buildUserPrompt(req ClassifyRequest, preview, redactedNote string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Filename: %s\nSize: %d bytes\n", req.Name, req.Size)
+	if req.MIMEHint != "" {
+		fmt.Fprintf(&b, "Detected MIME: %s (%s)\n", req.MIMEHint, req.LabelHint)
+	}
+	if redactedNote != "" {
+		b.WriteString(redactedNote + "\n")
+	} else if preview != "" {
+		b.WriteString("Content preview:\n")
+		b.WriteString(preview)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func parseClassifyResponse(response string) (classifyResponse, error) {
 	response = strings.TrimSpace(response)
 
-	// Some models wrap output in markdown code blocks — strip them
+	// Strip markdown fences if present.
 	if strings.HasPrefix(response, "```") {
 		lines := strings.Split(response, "\n")
 		var filtered []string
 		for _, l := range lines {
-			if !strings.HasPrefix(l, "```") {
+			if !strings.HasPrefix(strings.TrimSpace(l), "```") {
 				filtered = append(filtered, l)
 			}
 		}
@@ -163,24 +305,34 @@ func parseClassifyResponse(response string) (string, float64, error) {
 
 	var result classifyResponse
 	if err := json.Unmarshal([]byte(response), &result); err != nil {
-		return "", 0, fmt.Errorf("parsing AI response: %w (raw: %.100s)", err, response)
+		// Fallback: extract first {...} JSON object.
+		start := strings.IndexByte(response, '{')
+		end := strings.LastIndexByte(response, '}')
+		if start >= 0 && end > start {
+			if err2 := json.Unmarshal([]byte(response[start:end+1]), &result); err2 != nil {
+				return classifyResponse{}, fmt.Errorf("parsing AI response: %w (raw: %.120s)", err, response)
+			}
+		} else {
+			return classifyResponse{}, fmt.Errorf("parsing AI response: %w (raw: %.120s)", err, response)
+		}
 	}
 
 	if result.Category == "" {
-		return "Other", 0.3, nil
+		return classifyResponse{Category: "Other", Confidence: 0.25, Reason: "empty AI response"}, nil
 	}
-
-	// Clamp confidence to valid range
-	if result.Confidence <= 0 || result.Confidence > 1 {
+	if result.Confidence < 0 {
+		result.Confidence = 0
+	}
+	if result.Confidence > 1 {
+		result.Confidence = 1
+	}
+	if result.Confidence == 0 {
 		result.Confidence = 0.5
 	}
-
-	return result.Category, result.Confidence, nil
+	return result, nil
 }
 
-// readContentPreview reads the first N bytes of a file as text.
-// Returns empty string if file can't be read or appears to be binary.
-func readContentPreview(path string, maxBytes int) string {
+func readContentPreview(path string, maxBytes int, redact bool) string {
 	f, err := os.Open(path)
 	if err != nil {
 		return ""
@@ -188,36 +340,41 @@ func readContentPreview(path string, maxBytes int) string {
 	defer f.Close()
 
 	buf := make([]byte, maxBytes)
-	n, err := io.ReadAtLeast(f, buf, 1)
-	if err != nil {
+	n, err := io.ReadFull(f, buf)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return ""
+	}
+	if n == 0 {
 		return ""
 	}
 	buf = buf[:n]
 
-	// Check for binary content: null bytes or high non-printable byte ratio
-	nullCount := 0
-	for _, b := range buf {
-		if b == 0 {
-			nullCount++
-		}
-	}
-	if nullCount > 0 || isLikelyBinary(buf) {
-		return "" // Binary file, skip content preview
+	if detect.IsLikelyBinary(buf) {
+		return ""
 	}
 
-	return strings.ToValidUTF8(string(buf), "")
+	text := strings.ToValidUTF8(string(buf), "")
+	if redact {
+		lines := strings.Split(text, "\n")
+		for i, line := range lines {
+			if secretLineRe.MatchString(line) {
+				lines[i] = "[REDACTED SECRET LINE]"
+			}
+		}
+		text = strings.Join(lines, "\n")
+	}
+	return text
 }
 
-// isLikelyBinary returns true if more than 30% of bytes are non-printable non-whitespace.
-func isLikelyBinary(buf []byte) bool {
-	if len(buf) == 0 {
-		return false
+func quickContentKey(path, name string, size int64) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
 	}
-	nonPrint := 0
-	for _, b := range buf {
-		if b < 0x09 || (b >= 0x0e && b <= 0x1f) || b == 0x7f {
-			nonPrint++
-		}
-	}
-	return float64(nonPrint)/float64(len(buf)) > 0.30
+	defer f.Close()
+
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "%s|%d|", name, size)
+	_, _ = io.CopyN(h, f, 8192)
+	return "q:" + hex.EncodeToString(h.Sum(nil))
 }

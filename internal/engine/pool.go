@@ -13,7 +13,7 @@ type WorkerPool[In any, Out any] struct {
 	onError func(In, error)
 }
 
-// NewWorkerPool creates a new worker pool.
+// NewWorkerPool creates a new bounded worker pool.
 func NewWorkerPool[In any, Out any](
 	name string,
 	workers int,
@@ -31,9 +31,7 @@ func NewWorkerPool[In any, Out any](
 	}
 }
 
-// Run starts the worker pool. It reads from input, processes items, and sends
-// results to the returned output channel. The output channel is closed when
-// all items are processed or the context is cancelled.
+// Run starts the pool and returns a channel closed once all work finishes or ctx is cancelled.
 func (wp *WorkerPool[In, Out]) Run(ctx context.Context, input <-chan In) <-chan Out {
 	output := make(chan Out, wp.workers*2)
 

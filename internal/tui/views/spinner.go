@@ -8,60 +8,58 @@ import (
 	"github.com/hariharen9/organice/internal/tui/styles"
 )
 
-// AISpinner shows an animated spinner when the AI is analyzing a file.
+// AISpinner shows live local AI classification activity and cache telemetry.
 type AISpinner struct {
-	spinner  spinner.Model
-	fileName string
-	active   bool
+	spinner   spinner.Model
+	fileName  string
+	calls     int
+	cacheHits int
+	active    bool
 }
 
-// NewAISpinner creates a new AI analysis spinner.
+// NewAISpinner creates a new AISpinner.
 func NewAISpinner() AISpinner {
 	s := spinner.New()
 	s.Spinner = spinner.Dot
 	s.Style = styles.SpinnerStyle
-	return AISpinner{
-		spinner: s,
-	}
+	return AISpinner{spinner: s}
 }
 
-// SetFile sets the filename being analyzed.
-func (a *AISpinner) SetFile(name string) {
-	a.fileName = name
-	a.active = name != ""
+func (a *AISpinner) SetState(file string, calls, cacheHits int) {
+	a.fileName = file
+	a.calls = calls
+	a.cacheHits = cacheHits
+	a.active = file != "" || calls > 0 || cacheHits > 0
 }
 
-// IsActive returns whether the spinner is currently active.
-func (a *AISpinner) IsActive() bool {
-	return a.active
+func (a *AISpinner) Clear() {
+	a.fileName = ""
+	a.active = false
 }
 
-// Init returns the spinner's initial command.
-func (a AISpinner) Init() tea.Cmd {
-	return a.spinner.Tick
-}
+func (a AISpinner) Init() tea.Cmd { return a.spinner.Tick }
 
-// Update handles spinner tick messages.
 func (a *AISpinner) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	a.spinner, cmd = a.spinner.Update(msg)
 	return cmd
 }
 
-// View renders the spinner with the AI label.
 func (a AISpinner) View() string {
 	if !a.active {
 		return ""
 	}
-
-	name := a.fileName
-	if len(name) > 40 {
-		name = "..." + name[len(name)-37:]
+	stats := fmt.Sprintf("calls: %d  cache hits: %d", a.calls, a.cacheHits)
+	if a.fileName != "" {
+		return fmt.Sprintf("  %s %s %s  %s",
+			a.spinner.View(),
+			styles.AILabelStyle.Render("AI analyzing:"),
+			styles.MutedStyle.Render(styles.TruncateLeftWidth(a.fileName, 32)),
+			styles.DimStyle.Render("("+stats+")"),
+		)
 	}
-
-	return fmt.Sprintf("\n  %s %s %s",
-		a.spinner.View(),
-		styles.AILabelStyle.Render("AI analyzing:"),
-		styles.MutedStyle.Render(name),
+	return fmt.Sprintf("  %s %s",
+		styles.AIBadgeStyle.Render("AI"),
+		styles.DimStyle.Render(stats),
 	)
 }
